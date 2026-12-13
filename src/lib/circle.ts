@@ -1,7 +1,7 @@
 import type { GuestList, InviteFor, Person, Tree } from '../types';
 import { ageOf, birthSortKey, compareByBirth } from './dates';
 import { isNameless } from './fan';
-import { memoRecent } from './lru';
+import { memoTree } from './shape';
 import { nameScript } from './gujaratiNames';
 import { tidyBlood } from './facts';
 import { indexOf, parentsOf, partnerIn, partnersOf, shortName, shown } from './tree';
@@ -85,8 +85,8 @@ function groupHomes(tree: Tree, joint: boolean): Map<string, Home> {
   return homes;
 }
 
-const separateHomes = memoRecent((tree: Tree) => groupHomes(tree, false));
-const jointHomes = memoRecent((tree: Tree) => groupHomes(tree, true));
+const separateHomes = memoTree((tree: Tree) => groupHomes(tree, false));
+const jointHomes = memoTree((tree: Tree) => groupHomes(tree, true));
 
 /** "Bharatbhai & Jyotiben Prajapati", as an invitation is addressed. */
 export function homeName(home: Home): string {

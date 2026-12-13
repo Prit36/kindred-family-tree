@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,13 +9,14 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { select as d3select } from 'd3-selection';
 import 'd3-transition';
 import { zoom as d3zoom, zoomIdentity, type ZoomBehavior } from 'd3-zoom';
 import { Check, ChevronDown, Droplet, GripHorizontal, Mail, Maximize, Minus, Plus } from 'lucide-react';
-import type { GuestList, Person } from '../types';
-import { useStore } from '../store';
+import type { Person } from '../types';
+import { useFamily, useStore } from '../store';
 import {
   NO_GUESTS,
   askedOf,
@@ -27,14 +29,16 @@ import {
   isInvited,
   layoutCircle,
   toggleInvite,
+  type Circle,
   type CircleLayout,
   type RingHome,
 } from '../lib/circle';
+import { hoverHome, useHoveredHome, useIsHovered } from '../lib/circleHover';
 import { ageOf } from '../lib/dates';
 import { relationName, selfLabel } from '../lib/naming';
 import { shortName } from '../lib/tree';
 import { Avatar } from './Avatar';
-import { BloodPanel, CentrePicker, GuestPanel, findDonors, people } from './CirclePanels';
+import { BloodPanel, CentrePicker, GuestPanel, findDonors, people, type ChangeGuests } from './CirclePanels';
 import { useSlidingThumb } from './SlidingThumb';
 
 /*
@@ -81,16 +85,15 @@ interface NodeProps {
   /** 'in': asked, or a donor lives there. 'skipped': within reach but left out. */
   state: 'in' | 'out' | 'skipped';
   given: boolean;
-  lit: boolean;
   /** Who can give blood here, the best match first; null when that isn't the question */
   donors: Person[] | null;
   asked: number;
   label: string;
   onClick: (id: string) => void;
-  onHover: (id: string | null) => void;
 }
 
-const HomeNode = memo(function HomeNode({ home, x, y, state, given, lit, donors, asked, label, onClick, onHover }: NodeProps) {
+const HomeNode = memo(function HomeNode({ home, x, y, state, given, donors, asked, label, onClick }: NodeProps) {
+  const lit = useIsHovered(home.id);
   const lead = donors?.[0] ?? home.head;
   let badge = null;
   if (donors) badge = donors.length > 0 && <span className="circle-badge is-drop">{bloodOf(lead)}</span>;
@@ -109,10 +112,10 @@ const HomeNode = memo(function HomeNode({ home, x, y, state, given, lit, donors,
       aria-label={label}
       aria-pressed={donors ? undefined : state === 'in'}
       onClick={() => onClick(home.id)}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && onHover(home.id)}
-      onPointerLeave={() => onHover(null)}
-      onFocus={(e) => e.currentTarget.matches(':focus-visible') && onHover(home.id)}
-      onBlur={() => onHover(null)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && hoverHome(home.id)}
+      onPointerLeave={() => hoverHome(null)}
+      onFocus={(e) => e.currentTarget.matches(':focus-visible') && hoverHome(home.id)}
+      onBlur={() => hoverHome(null)}
     >
       <span className="circle-faces">
         <Avatar person={lead} size={32} />
@@ -127,21 +130,91 @@ const HomeNode = memo(function HomeNode({ home, x, y, state, given, lit, donors,
   );
 });
 
+/** These homes and every one on the way in from them. */
+function wayIn(circle: Circle, ids: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const id of ids)
+    for (let cur: string | null = id; cur && !out.has(cur); cur = circle.byId.get(cur)?.via ?? null) out.add(cur);
+  return out;
+}
+
+interface Thread {
+  home: RingHome;
+  d: string;
+}
+
+/** The line of family from the home pointed at in to the middle, over the rest. */
+function LitThreads({ circle, threads }: { circle: Circle; threads: Thread[] }) {
+  const id = useHoveredHome();
+  if (!id || !circle.byId.has(id)) return null;
+  const way = wayIn(circle, [id]);
+  return threads.filter(({ home }) => way.has(home.id)).map(({ home, d }) => <path key={home.id} d={d} className="circle-thread is-lit" />);
+}
+
+interface HomeCardProps {
+  circle: Circle;
+  layout: CircleLayout;
+  size: { w: number; h: number };
+  world: RefObject<HTMLDivElement | null>;
+  relation: (id: string) => string;
+  /** The blood group asked for, or null when that isn't the question */
+  need: string | null;
+}
+
+/** Who lives in the home pointed at, above or below it, whichever has the room. */
+function HomeCard({ circle, layout, size, world, relation, need }: HomeCardProps) {
+  const id = useHoveredHome();
+  const home = id ? circle.byId.get(id) : undefined;
+  if (!home || !world.current) return null;
+  const m = new DOMMatrixReadOnly(world.current.style.transform);
+  const spot = layout.spots.get(home.id)!;
+  const x = m.e + spot.x * m.a;
+  const y = m.f + spot.y * m.a;
+  const below = y < size.h / 2;
+  return (
+    <div
+      className="circle-card"
+      style={{
+        left: Math.min(size.w - 130, Math.max(130, x)),
+        top: below ? y + 40 * m.a + 6 : y - 20 * m.a - 6,
+        transform: `translate(-50%, ${below ? '0' : '-100%'})`,
+      }}
+    >
+      <span className="circle-kin">{relation(home.kin.id)}</span>
+      <strong>{homeName(home)}</strong>
+      <ul>
+        {home.members.slice(0, 8).map((p) => {
+          const group = need === null ? '' : bloodOf(p);
+          return (
+            <li key={p.id}>
+              {shortName(p)}
+              {ageOf(p) !== null && <span>{ageOf(p)}</span>}
+              {group && <b className={canGive(group, need!) && donorAge(p) ? 'is-suits' : undefined}>{group}</b>}
+            </li>
+          );
+        })}
+        {home.members.length > 8 && <li>+{home.members.length - 8}</li>}
+      </ul>
+    </div>
+  );
+}
+
 export function CircleView() {
-  const tree = useStore((s) => s.tree);
+  const tree = useFamily();
+  const list = useStore((s) => s.tree.guests ?? NO_GUESTS);
   const naming = useStore((s) => s.naming);
-  const commit = useStore((s) => s.commit);
   const [lens, setLensState] = useState<Lens>(loadLens);
   /** Who needs blood, and the group asked for when it isn't the one written down for them */
   const [patient, setPatient] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
   /** The ring the edge is over while it is being pulled */
   const [pulling, setPulling] = useState<number | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<SVGEllipseElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<ZoomBehavior<HTMLDivElement, unknown> | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   useSlidingThumb(tabsRef, lens);
@@ -152,23 +225,22 @@ export function CircleView() {
     } catch {
       /* the choice just won't persist */
     }
-    setHover(null);
+    hoverHome(null);
     setLensState(next);
   };
 
   // ---- Who is shown ---------------------------------------------------------
 
-  const list = tree.guests ?? NO_GUESTS;
   const fallback = tree.homeId && tree.people[tree.homeId] ? tree.homeId : Object.keys(tree.people)[0];
   const wanted = lens === 'invite' ? list.centre : patient;
   const centreId = wanted && tree.people[wanted] ? wanted : fallback;
   const joint = lens === 'invite' && list.joint;
-  // Ticking an invitation makes a new tree with the same people in it: the map stays as it is.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const circle = useMemo(() => circleOf(tree, centreId, joint), [tree.people, tree.unions, centreId, joint]);
+  const circle = useMemo(() => circleOf(tree, centreId, joint), [tree, centreId, joint]);
   const { centre } = circle;
   const saved = Math.min(Math.max(1, list.reach), Math.max(1, circle.rings));
   const reach = pulling ?? saved;
+  // The list follows just behind the map, so pulling the edge never waits for its rows.
+  const listed = useDeferredValue(reach);
 
   const relationTo = useCallback(
     (from: string, id: string) =>
@@ -195,7 +267,6 @@ export function CircleView() {
       return second ? `${first}, ${second}` : first;
     });
   }, [circle, relation]);
-  const ringTitle = (ring: number) => titles[ring - 1] ?? '';
 
   const homeOf = useMemo(() => {
     const out = new Map<string, string>();
@@ -249,11 +320,12 @@ export function CircleView() {
         const { x, y, k } = e.transform;
         if (worldRef.current) worldRef.current.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
         // The card over a home is placed on the screen, not on the map.
-        setHover(null);
+        hoverHome(null);
       });
     zoomRef.current = zoom;
     d3select(stage).call(zoom).on('dblclick.zoom', null);
     return () => {
+      hoverHome(null);
       d3select(stage).on('.zoom', null);
     };
   }, []);
@@ -288,28 +360,42 @@ export function CircleView() {
 
   // ---- The guest list ---------------------------------------------------------
 
-  const setList = useCallback((next: GuestList) => commit({ ...useStore.getState().tree, guests: next }), [commit]);
+  // From the list as it is when the change is made, not as it was last drawn.
+  const changeList = useCallback<ChangeGuests>((change) => {
+    const { tree: now, commit } = useStore.getState();
+    const before = now.guests ?? NO_GUESTS;
+    const guests = change(before);
+    if (guests !== before) commit({ ...now, guests });
+  }, []);
+  const { rings } = circle;
   const setReach = useCallback(
-    (next: number) => {
-      const to = Math.min(circle.rings, Math.max(1, next));
-      if (to !== saved) setList({ ...list, reach: to });
-    },
-    [circle.rings, saved, list, setList],
+    (next: number) =>
+      changeList((now) => {
+        const to = Math.min(rings, Math.max(1, next));
+        return to === Math.min(rings, now.reach) ? now : { ...now, reach: to };
+      }),
+    [rings, changeList],
   );
 
   const onHome = useCallback(
     (id: string) => {
       const home = circle.byId.get(id);
-      if (lens === 'invite' && home) setList(toggleInvite({ ...list, reach: saved }, home));
+      if (lens === 'invite' && home) changeList((now) => toggleInvite(now, home));
     },
-    [lens, circle, list, saved, setList],
+    [lens, circle, changeList],
   );
 
-  // The edge follows the pointer through a custom property, so only crossing a ring re-renders.
+  // The edge is moved on the two things drawn at it, so following the pointer restyles
+  // only them, and only crossing a ring draws anything again.
+  const moveEdge = (to: number) => {
+    areaRef.current?.style.setProperty('--edge', String(to));
+    knobRef.current?.style.setProperty('--edge', String(to));
+  };
   const edge = layout ? edgeOf(layout, saved) : 0;
+  const drawn = layout !== null;
   useLayoutEffect(() => {
-    worldRef.current?.style.setProperty('--edge', String(edge));
-  }, [edge]);
+    moveEdge(edge);
+  }, [edge, lens, drawn]);
 
   const onPull = (e: ReactPointerEvent<HTMLElement>) => {
     const world = worldRef.current;
@@ -324,7 +410,7 @@ export function CircleView() {
       const m = new DOMMatrixReadOnly(world.style.transform);
       const r = Math.hypot((ev.clientX - box.left - m.e) / m.a / layout.a, (ev.clientY - box.top - m.f) / m.a / layout.b);
       const pulled = Math.min(edgeOf(layout, circle.rings), Math.max(layout.sizes[0] * 1.1, r));
-      world.style.setProperty('--edge', String(pulled));
+      moveEdge(pulled);
       at = Math.max(1, layout.sizes.filter((s) => s <= pulled).length);
       setPulling(at);
     };
@@ -334,7 +420,7 @@ export function CircleView() {
       knob.removeEventListener('pointercancel', end);
       setPulling(null);
       // Let go between rings, the edge settles half way between them.
-      world.style.setProperty('--edge', String(edgeOf(layout, at)));
+      moveEdge(edgeOf(layout, at));
       setReach(at);
     };
     setPulling(saved);
@@ -361,7 +447,7 @@ export function CircleView() {
 
   // ---- Lines of family ----------------------------------------------------------
 
-  const threads = useMemo(
+  const threads = useMemo<Thread[]>(
     () =>
       layout
         ? circle.homes.map((home) => {
@@ -376,36 +462,9 @@ export function CircleView() {
     [circle, layout],
   );
 
-  /** These homes and every one on the way in from them. */
-  const wayIn = useCallback(
-    (ids: Iterable<string>) => {
-      const out = new Set<string>();
-      for (const id of ids)
-        for (let cur: string | null = id; cur && !out.has(cur); cur = circle.byId.get(cur)?.via ?? null) out.add(cur);
-      return out;
-    },
-    [circle],
-  );
-  const bloodWay = useMemo(() => (donorsAt ? wayIn(donorsAt.keys()) : null), [donorsAt, wayIn]);
-  const card = hover ? circle.byId.get(hover) : undefined;
-  const hoverWay = card ? wayIn([card.id]) : null;
+  const bloodWay = useMemo(() => (donorsAt ? wayIn(circle, donorsAt.keys()) : null), [donorsAt, circle]);
 
   const guestCount = circle.homes.reduce((n, h) => n + (isInvited(list, h, reach) ? askedOf(list, h).length : 0), 0);
-
-  // The card over the home pointed at, above or below it, whichever has the room.
-  let cardAt: CSSProperties | null = null;
-  if (card && layout && size && worldRef.current) {
-    const m = new DOMMatrixReadOnly(worldRef.current.style.transform);
-    const spot = layout.spots.get(card.id)!;
-    const x = m.e + spot.x * m.a;
-    const y = m.f + spot.y * m.a;
-    const below = y < size.h / 2;
-    cardAt = {
-      left: Math.min(size.w - 130, Math.max(130, x)),
-      top: below ? y + 40 * m.a + 6 : y - 20 * m.a - 6,
-      transform: `translate(-50%, ${below ? '0' : '-100%'})`,
-    };
-  }
 
   return (
     <div className={`circle is-${lens}`}>
@@ -415,7 +474,7 @@ export function CircleView() {
             <>
               <svg className="circle-rings" aria-hidden="true" width="1" height="1">
                 {lens === 'invite' && circle.rings > 0 && (
-                  <ellipse className="circle-area" rx={layout.a} ry={layout.b} vectorEffect="non-scaling-stroke" />
+                  <ellipse ref={areaRef} className="circle-area" rx={layout.a} ry={layout.b} vectorEffect="non-scaling-stroke" />
                 )}
                 {layout.sizes.map((s, i) => (
                   <ellipse
@@ -429,7 +488,7 @@ export function CircleView() {
                   <path
                     key={home.id}
                     d={d}
-                    className={`circle-thread${lens === 'invite' && isInvited(list, home, reach) ? ' is-in' : ''}${hoverWay?.has(home.id) ? ' is-lit' : ''}`}
+                    className={`circle-thread${lens === 'invite' && isInvited(list, home, reach) ? ' is-in' : ''}`}
                   />
                 ))}
                 {bloodWay && (
@@ -447,6 +506,7 @@ export function CircleView() {
                       ))}
                   </g>
                 )}
+                <LitThreads circle={circle} threads={threads} />
               </svg>
 
               {circle.homes.map((h) => {
@@ -462,12 +522,10 @@ export function CircleView() {
                     y={spot.y}
                     state={state}
                     given={!there && invited && list.given.includes(h.id)}
-                    lit={hover === h.id}
                     donors={there}
                     asked={askedOf(list, h).length}
                     label={`${homeName(h)}, ${relation(h.kin.id)}, ${people(h.members.length)}`}
                     onClick={onHome}
-                    onHover={setHover}
                   />
                 );
               })}
@@ -493,6 +551,7 @@ export function CircleView() {
 
               {lens === 'invite' && circle.rings > 0 && (
                 <div
+                  ref={knobRef}
                   className="circle-knob"
                   role="slider"
                   tabIndex={0}
@@ -501,7 +560,7 @@ export function CircleView() {
                   aria-valuemin={1}
                   aria-valuemax={circle.rings}
                   aria-valuenow={reach}
-                  aria-valuetext={`${ringTitle(reach)}, ${people(guestCount)}`}
+                  aria-valuetext={`${titles[reach - 1]}, ${people(guestCount)}`}
                   style={{ '--b': `${-layout.b}px` } as CSSProperties}
                   onPointerDown={onPull}
                 >
@@ -525,24 +584,8 @@ export function CircleView() {
           )}
         </div>
 
-        {card && cardAt && (
-          <div className="circle-card" style={cardAt}>
-            <span className="circle-kin">{relation(card.kin.id)}</span>
-            <strong>{homeName(card)}</strong>
-            <ul>
-              {card.members.slice(0, 8).map((m) => {
-                const group = lens === 'blood' ? bloodOf(m) : '';
-                return (
-                  <li key={m.id}>
-                    {shortName(m)}
-                    {ageOf(m) !== null && <span>{ageOf(m)}</span>}
-                    {group && <b className={canGive(group, need) && donorAge(m) ? 'is-suits' : undefined}>{group}</b>}
-                  </li>
-                );
-              })}
-              {card.members.length > 8 && <li>+{card.members.length - 8}</li>}
-            </ul>
-          </div>
+        {layout && size && (
+          <HomeCard circle={circle} layout={layout} size={size} world={worldRef} relation={relation} need={lens === 'blood' ? need : null} />
         )}
 
         <div className="view-foot circle-zoom">
@@ -577,7 +620,7 @@ export function CircleView() {
           tip={lens === 'invite' ? 'Whose function it is' : 'Who needs blood'}
           relation={(id) => relationTo(tree.homeId ?? id, id)}
           onPick={(id) => {
-            if (lens === 'invite') setList({ ...list, centre: id === tree.homeId ? null : id });
+            if (lens === 'invite') changeList((now) => ({ ...now, centre: id === tree.homeId ? null : id }));
             else {
               setPatient(id);
               setPicked(null);
@@ -591,7 +634,10 @@ export function CircleView() {
               <select
                 aria-label="How homes are counted"
                 value={list.joint ? 'joint' : 'separate'}
-                onChange={(e) => setList({ ...list, joint: e.target.value === 'joint' })}
+                onChange={(e) => {
+                  const together = e.target.value === 'joint';
+                  changeList((now) => ({ ...now, joint: together }));
+                }}
               >
                 <option value="separate">Separate</option>
                 <option value="joint">Joint</option>
@@ -611,8 +657,6 @@ export function CircleView() {
             donors={donors}
             relation={relation}
             homeOf={homeOf}
-            hover={hover}
-            onHover={setHover}
             onNeed={setPicked}
           />
         ) : (
@@ -620,13 +664,11 @@ export function CircleView() {
             tree={tree}
             list={list}
             circle={circle}
-            reach={reach}
+            reach={listed}
             naming={naming}
             relation={relation}
-            ringTitle={ringTitle}
-            hover={hover}
-            onHover={setHover}
-            onChange={setList}
+            titles={titles}
+            onChange={changeList}
           />
         )}
       </aside>

@@ -1,5 +1,5 @@
 import type { Gender, Person, Relation, Tree } from '../types';
-import { memoRecent } from './lru';
+import { memoTree } from './shape';
 
 /*
  * Gujarati full names are written given name, father's name, surname: Prit Bharatbhai
@@ -79,7 +79,7 @@ export function middleNameForNew(tree: Tree, anchor: Person, relation: Relation,
 }
 
 /** Middle names worked out so far, for the last few trees. */
-const middleNames = memoRecent((_tree: Tree) => new Map<string, string>());
+const middleNames = memoTree((_tree: Tree) => new Map<string, string>());
 
 /** Someone's middle name in English letters - written down, or worked out from the tree. */
 export function middleNameOf(tree: Tree, p: Person): string {

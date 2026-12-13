@@ -24,7 +24,7 @@ import {
   WalletCards,
 } from 'lucide-react';
 import type { Person } from '../types';
-import { useStore, type ViewMode } from '../store';
+import { useFamily, useStore, type ViewMode } from '../store';
 import { exportBackup, exportGedcom, exportImage, pickBackupFile } from '../lib/actions';
 import { ageOf, lifespan } from '../lib/dates';
 import { searchIndex, searchPeople } from '../lib/search';
@@ -114,7 +114,7 @@ function work(p: Person): string {
 }
 
 function SearchBox() {
-  const tree = useStore((s) => s.tree);
+  const tree = useFamily();
   const select = useStore((s) => s.select);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -427,7 +427,7 @@ function ViewSwitch() {
 
 /** Opens the calendar & checks dialog. A dot means someone has a birthday (or anniversary) today. */
 function InsightsButton() {
-  const tree = useStore((s) => s.tree);
+  const tree = useFamily();
   const openDialog = useStore((s) => s.openDialog);
   const today = useMemo(() => onDay(birthdayBook(tree), startOfToday()), [tree]);
   const label = today.length > 0 ? `Family almanac - ${today.length} today` : 'Family almanac';

@@ -33,15 +33,19 @@ export class LruMap<K, V> extends Map<K, V> {
  * Memoises `compute` for the few objects it was most recently called with. Unlike a
  * WeakMap keyed by tree, this doesn't keep a result alive for every tree in the undo
  * history (each one a full copy of a per-person table); a tree that comes back after
- * an undo is simply worked out again.
+ * an undo is simply worked out again. Keys that are `same` share a result.
  */
-export function memoRecent<K extends object, V>(compute: (key: K) => V, size = 4): (key: K) => V {
+export function memoRecent<K extends object, V>(
+  compute: (key: K) => V,
+  size = 4,
+  same: (a: K, b: K) => boolean = Object.is,
+): (key: K) => V {
   const keys: K[] = [];
   const values: V[] = [];
   return (key) => {
     // The same tree is asked for over and over, so it is checked first and stays first.
     if (keys[0] === key) return values[0];
-    let i = keys.indexOf(key);
+    let i = keys.findIndex((k) => same(k, key));
     let value: V;
     if (i >= 0) {
       value = values[i];

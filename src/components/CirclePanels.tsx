@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ClipboardCopy, Mail, MailCheck, Search, Undo2, X } from 'lucide-react';
 import type { GuestList, InviteFor, Person, Tree } from '../types';
 import { useStore } from '../store';
@@ -16,6 +16,7 @@ import {
   type Circle,
   type RingHome,
 } from '../lib/circle';
+import { hoverHome, useIsHovered } from '../lib/circleHover';
 import { confettiFrom } from '../lib/confetti';
 import { ageOf, lifespan } from '../lib/dates';
 import type { Naming } from '../lib/naming';
@@ -166,6 +167,101 @@ export function CentrePicker({
 // The guest list
 // ---------------------------------------------------------------------------
 
+/** Changes the guest list, from however it stands at that moment. */
+export type ChangeGuests = (change: (list: GuestList) => GuestList) => void;
+
+/** The function's name. Typed into on its own, so a keystroke doesn't draw the list again. */
+function FunctionName({ name, onChange }: { name: string; onChange: ChangeGuests }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      className="circle-title"
+      aria-label="What the function is"
+      placeholder="Name this function"
+      value={draft ?? name}
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        const next = draft?.trim();
+        if (next !== undefined && next !== name) onChange((list) => ({ ...list, name: next }));
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+interface GuestRowProps {
+  home: RingHome;
+  kin: string;
+  given: boolean;
+  only: InviteFor;
+  count: number;
+  naming: Naming;
+  onGive: (home: RingHome, el: HTMLElement) => void;
+  onChange: ChangeGuests;
+}
+
+const GuestRow = memo(function GuestRow({ home, kin, given, only, count, naming, onGive, onChange }: GuestRowProps) {
+  const lit = useIsHovered(home.id);
+  const words = INVITE_FOR[naming];
+  const name = homeName(home);
+  const askOnly = (who: InviteFor) =>
+    onChange((list) => {
+      const next = { ...list.only };
+      if (who === 'all') delete next[home.id];
+      else next[home.id] = who;
+      return { ...list, only: next };
+    });
+  return (
+    <div
+      className={`circle-row${given ? ' is-given' : ''}${lit ? ' is-lit' : ''}`}
+      onPointerEnter={() => hoverHome(home.id)}
+      onPointerLeave={() => hoverHome(null)}
+    >
+      <button
+        type="button"
+        className="circle-give"
+        aria-pressed={given}
+        aria-label={`Invitation given to ${name}`}
+        title={given ? 'Invitation given' : 'Mark as given'}
+        onClick={(e) => onGive(home, e.currentTarget)}
+      >
+        {given ? <MailCheck size={17} /> : <Mail size={17} />}
+      </button>
+      <span className="circle-row-text">
+        <span className="circle-row-name">{name}</span>
+        <span className="circle-row-sub">
+          <span className="circle-kin">{kin}</span>
+          {home.members.length > 1 && (
+            <label className="circle-only">
+              {words[only]}
+              <ChevronDown size={12} />
+              <select aria-label={`Who is asked from ${name}`} value={only} onChange={(e) => askOnly(e.target.value as InviteFor)}>
+                <option value="all">{`${words.all} (${home.members.length})`}</option>
+                {home.partner && home.members.length > 2 && <option value="couple">{`${words.couple} (2)`}</option>}
+                <option value="one">{`${words.one} (1)`}</option>
+              </select>
+            </label>
+          )}
+        </span>
+      </span>
+      <span className="circle-row-n">{count}</span>
+      <button
+        type="button"
+        className="icon-btn circle-drop"
+        aria-label={`Leave out ${name}`}
+        title="Leave out"
+        onClick={() => onChange((list) => toggleInvite(list, home))}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
+});
+
 interface GuestPanelProps {
   tree: Tree;
   list: GuestList;
@@ -173,50 +269,49 @@ interface GuestPanelProps {
   reach: number;
   naming: Naming;
   relation: (id: string) => string;
-  ringTitle: (ring: number) => string;
-  hover: string | null;
-  onHover: (id: string | null) => void;
-  onChange: (next: GuestList) => void;
+  /** What each ring is called, from the first */
+  titles: string[];
+  onChange: ChangeGuests;
 }
 
-export function GuestPanel({ tree, list, circle, reach, naming, relation, ringTitle, hover, onHover, onChange }: GuestPanelProps) {
+export const GuestPanel = memo(function GuestPanel({ tree, list, circle, reach, naming, relation, titles, onChange }: GuestPanelProps) {
   const toast = useStore((s) => s.toast);
-  const [draft, setDraft] = useState<string | null>(null);
+  const isGiven = new Set(list.given);
   const asked = circle.homes.filter((h) => isInvited(list, h, reach));
   const skipped = circle.homes.filter((h) => h.ring <= reach && list.skipped.includes(h.id));
   const guests = asked.flatMap((h) => askedOf(list, h));
   const children = guests.filter(isChild).length;
-  const given = asked.filter((h) => list.given.includes(h.id)).length;
+  const given = asked.filter((h) => isGiven.has(h.id)).length;
   const rings = Array.from({ length: circle.rings }, (_, i) => ({
     ring: i + 1,
     homes: asked.filter((h) => h.ring === i + 1).sort((a, b) => a.at - b.at),
   })).filter((r) => r.homes.length);
-  const words = INVITE_FOR[naming];
 
-  const give = (home: RingHome, el: HTMLElement) => {
-    const has = list.given.includes(home.id);
-    onChange({ ...list, given: has ? list.given.filter((id) => id !== home.id) : [...list.given, home.id] });
-    if (!has && given + 1 === asked.length && asked.length > 1) confettiFrom(el);
-  };
-
-  const askOnly = (home: RingHome, who: InviteFor) => {
-    const only = { ...list.only };
-    if (who === 'all') delete only[home.id];
-    else only[home.id] = who;
-    onChange({ ...list, only });
-  };
+  // The rows are handed one function for good, which looks up how many are left to give.
+  const left = useRef(0);
+  left.current = asked.length > 1 ? asked.length - given : 0;
+  const give = useCallback(
+    (home: RingHome, el: HTMLElement) =>
+      onChange((now) => {
+        const has = now.given.includes(home.id);
+        if (!has && left.current === 1) confettiFrom(el);
+        return { ...now, given: has ? now.given.filter((id) => id !== home.id) : [...now.given, home.id] };
+      }),
+    [onChange],
+  );
 
   const copy = async () => {
+    const words = INVITE_FOR[naming];
     const lines = [
       list.name || `Guest list - ${tree.name}`,
       `${asked.length} ${asked.length === 1 ? 'invitation' : 'invitations'}, ${people(guests.length)}`,
     ];
     let n = 0;
     for (const { ring, homes } of rings) {
-      lines.push('', ringTitle(ring));
+      lines.push('', titles[ring - 1]);
       for (const h of homes) {
         const who = h.members.length > 1 ? `${words[list.only[h.id] ?? 'all']}, ` : '';
-        lines.push(`${++n}. ${homeName(h)} - ${who}${askedOf(list, h).length}${list.given.includes(h.id) ? ' ✓' : ''}`);
+        lines.push(`${++n}. ${homeName(h)} - ${who}${askedOf(list, h).length}${isGiven.has(h.id) ? ' ✓' : ''}`);
       }
     }
     try {
@@ -230,21 +325,7 @@ export function GuestPanel({ tree, list, circle, reach, naming, relation, ringTi
   return (
     <>
       <div className="circle-head">
-        <input
-          className="circle-title"
-          aria-label="What the function is"
-          placeholder="Name this function"
-          value={draft ?? list.name}
-          spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (draft !== null && draft.trim() !== list.name) onChange({ ...list, name: draft.trim() });
-            setDraft(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-          }}
-        />
+        <FunctionName name={list.name} onChange={onChange} />
         <div className="circle-total">
           <span>
             <CountUp value={guests.length} ms={420} className="circle-n" /> {guests.length === 1 ? 'guest' : 'guests'}
@@ -270,63 +351,22 @@ export function GuestPanel({ tree, list, circle, reach, naming, relation, ringTi
         {rings.map(({ ring, homes }) => (
           <section key={ring}>
             <h3>
-              <span>{ringTitle(ring)}</span>
+              <span>{titles[ring - 1]}</span>
               <b>{homes.reduce((n, h) => n + askedOf(list, h).length, 0)}</b>
             </h3>
-            {homes.map((h) => {
-              const isGiven = list.given.includes(h.id);
-              const only = list.only[h.id] ?? 'all';
-              return (
-                <div
-                  key={h.id}
-                  className={`circle-row${isGiven ? ' is-given' : ''}${hover === h.id ? ' is-lit' : ''}`}
-                  onPointerEnter={() => onHover(h.id)}
-                  onPointerLeave={() => onHover(null)}
-                >
-                  <button
-                    type="button"
-                    className="circle-give"
-                    aria-pressed={isGiven}
-                    aria-label={`Invitation given to ${homeName(h)}`}
-                    title={isGiven ? 'Invitation given' : 'Mark as given'}
-                    onClick={(e) => give(h, e.currentTarget)}
-                  >
-                    {isGiven ? <MailCheck size={17} /> : <Mail size={17} />}
-                  </button>
-                  <span className="circle-row-text">
-                    <span className="circle-row-name">{homeName(h)}</span>
-                    <span className="circle-row-sub">
-                      <span className="circle-kin">{relation(h.kin.id)}</span>
-                      {h.members.length > 1 && (
-                        <label className="circle-only">
-                          {words[only]}
-                          <ChevronDown size={12} />
-                          <select
-                            aria-label={`Who is asked from ${homeName(h)}`}
-                            value={only}
-                            onChange={(e) => askOnly(h, e.target.value as InviteFor)}
-                          >
-                            <option value="all">{`${words.all} (${h.members.length})`}</option>
-                            {h.partner && h.members.length > 2 && <option value="couple">{`${words.couple} (2)`}</option>}
-                            <option value="one">{`${words.one} (1)`}</option>
-                          </select>
-                        </label>
-                      )}
-                    </span>
-                  </span>
-                  <span className="circle-row-n">{askedOf(list, h).length}</span>
-                  <button
-                    type="button"
-                    className="icon-btn circle-drop"
-                    aria-label={`Leave out ${homeName(h)}`}
-                    title="Leave out"
-                    onClick={() => onChange(toggleInvite(list, h))}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              );
-            })}
+            {homes.map((h) => (
+              <GuestRow
+                key={h.id}
+                home={h}
+                kin={relation(h.kin.id)}
+                given={isGiven.has(h.id)}
+                only={list.only[h.id] ?? 'all'}
+                count={askedOf(list, h).length}
+                naming={naming}
+                onGive={give}
+                onChange={onChange}
+              />
+            ))}
           </section>
         ))}
         {skipped.length > 0 && (
@@ -336,14 +376,14 @@ export function GuestPanel({ tree, list, circle, reach, naming, relation, ringTi
               <b>{skipped.length}</b>
             </h3>
             {skipped.map((h) => (
-              <div key={h.id} className="circle-row" onPointerEnter={() => onHover(h.id)} onPointerLeave={() => onHover(null)}>
+              <div key={h.id} className="circle-row" onPointerEnter={() => hoverHome(h.id)} onPointerLeave={() => hoverHome(null)}>
                 <span className="circle-row-text">
                   <span className="circle-row-name">{homeName(h)}</span>
                   <span className="circle-row-sub">
                     <span className="circle-kin">{relation(h.kin.id)}</span>
                   </span>
                 </span>
-                <button type="button" className="circle-back" onClick={() => onChange(toggleInvite(list, h))}>
+                <button type="button" className="circle-back" onClick={() => onChange((now) => toggleInvite(now, h))}>
                   <Undo2 size={13} /> Invite
                 </button>
               </div>
@@ -359,7 +399,7 @@ export function GuestPanel({ tree, list, circle, reach, naming, relation, ringTi
       </div>
     </>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // Who can give blood
@@ -398,6 +438,51 @@ export function findDonors(tree: Tree, circle: Circle, need: string): Donors {
 const OTHERS_SHOWN = 40;
 const UNKNOWN_SHOWN = 20;
 
+/** Writes down someone's blood group, on the tree as it stands now. */
+const writeBlood = (id: string, bloodGroup: string) => {
+  const { tree, commit } = useStore.getState();
+  commit(updatePerson(tree, id, { bloodGroup }));
+};
+
+interface DonorRowProps {
+  person: Person;
+  name: string;
+  kin: string;
+  home: string | null;
+  /** Their blood is the very group needed */
+  same: boolean;
+  related: boolean;
+  unknown: boolean;
+}
+
+const DonorRow = memo(function DonorRow({ person, name, kin, home, same, related, unknown }: DonorRowProps) {
+  const lit = useIsHovered(home);
+  const age = ageOf(person);
+  return (
+    <div className={`circle-row${lit ? ' is-lit' : ''}`} onPointerEnter={() => hoverHome(home)} onPointerLeave={() => hoverHome(null)}>
+      <Avatar person={person} size={30} />
+      <span className="circle-row-text">
+        <span className="circle-row-name">{name}</span>
+        <span className="circle-row-sub">
+          {kin && <span className="circle-kin">{kin}</span>}
+          {age !== null && <span className="circle-age">{age}</span>}
+          {related && <span className="circle-irradiate">Blood relative</span>}
+        </span>
+      </span>
+      {unknown ? (
+        <select className="circle-ask" aria-label={`Blood group of ${name}`} value="" onChange={(e) => writeBlood(person.id, e.target.value)}>
+          <option value="">?</option>
+          {BLOOD_GROUPS.map((g) => (
+            <option key={g}>{g}</option>
+          ))}
+        </select>
+      ) : (
+        <span className={`circle-group${same ? ' is-same' : ''}`}>{bloodOf(person)}</span>
+      )}
+    </div>
+  );
+});
+
 interface BloodPanelProps {
   tree: Tree;
   centre: Person;
@@ -405,54 +490,24 @@ interface BloodPanelProps {
   donors: Donors;
   relation: (id: string) => string;
   homeOf: Map<string, string>;
-  hover: string | null;
-  onHover: (id: string | null) => void;
   onNeed: (group: string) => void;
 }
 
-export function BloodPanel({ tree, centre, need, donors, relation, homeOf, hover, onHover, onNeed }: BloodPanelProps) {
-  const commit = useStore((s) => s.commit);
+export function BloodPanel({ tree, centre, need, donors, relation, homeOf, onNeed }: BloodPanelProps) {
   const blood = useMemo(() => bloodRelatives(tree, centre.id), [tree, centre.id]);
 
-  const row = (p: Person, unknown: boolean) => {
-    const home = homeOf.get(p.id) ?? null;
-    const age = ageOf(p);
-    return (
-      <div
-        key={p.id}
-        className={`circle-row${hover && hover === home ? ' is-lit' : ''}`}
-        onPointerEnter={() => onHover(home)}
-        onPointerLeave={() => onHover(null)}
-      >
-        <Avatar person={p} size={30} />
-        <span className="circle-row-text">
-          <span className="circle-row-name">{fullName(tree, p)}</span>
-          <span className="circle-row-sub">
-            {relation(p.id) && <span className="circle-kin">{relation(p.id)}</span>}
-            {age !== null && <span className="circle-age">{age}</span>}
-            {!unknown && blood.has(p.id) && (
-              <span className="circle-irradiate">Blood relative</span>
-            )}
-          </span>
-        </span>
-        {unknown ? (
-          <select
-            className="circle-ask"
-            aria-label={`Blood group of ${shortName(p)}`}
-            value=""
-            onChange={(e) => commit(updatePerson(tree, p.id, { bloodGroup: e.target.value }))}
-          >
-            <option value="">?</option>
-            {BLOOD_GROUPS.map((g) => (
-              <option key={g}>{g}</option>
-            ))}
-          </select>
-        ) : (
-          <span className={`circle-group${bloodOf(p) === need ? ' is-same' : ''}`}>{bloodOf(p)}</span>
-        )}
-      </div>
-    );
-  };
+  const row = (p: Person, unknown: boolean) => (
+    <DonorRow
+      key={p.id}
+      person={p}
+      name={fullName(tree, p)}
+      kin={relation(p.id)}
+      home={homeOf.get(p.id) ?? null}
+      same={bloodOf(p) === need}
+      related={!unknown && blood.has(p.id)}
+      unknown={unknown}
+    />
+  );
 
   const section = (title: string, list: Person[], limit = Infinity, unknown = false) =>
     list.length > 0 && (

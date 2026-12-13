@@ -1,7 +1,7 @@
 import type { Tree } from '../types';
 import type { Focus } from './branches';
 import { kinshipFor } from './kinship';
-import { memoRecent } from './lru';
+import { memoTree } from './shape';
 import { bloodRelatives, partnersOf, pathBetween, shortName } from './tree';
 
 /**
@@ -60,7 +60,7 @@ const EMPTY: FamilySides = { sides: [], sideOf: new Map(), byKey: new Map() };
 const possessive = (label: string) => `${label}'s`;
 
 /** The tree split into sides (memoised for the last few trees). */
-export const familySides: (tree: Tree) => FamilySides = memoRecent((tree: Tree) => computeSides(tree));
+export const familySides: (tree: Tree) => FamilySides = memoTree((tree: Tree) => computeSides(tree));
 
 function computeSides(tree: Tree): FamilySides {
   const homeId = tree.homeId;

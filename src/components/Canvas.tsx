@@ -5,7 +5,7 @@ import 'd3-transition';
 import { zoom, zoomIdentity, zoomTransform, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
 import { EyeOff, House, Maximize, Minus, Network, Plus, UsersRound } from 'lucide-react';
 import type { Relation, Tree } from '../types';
-import { shownLine, trailOf, useStore } from '../store';
+import { shownLine, trailOf, useFamily, useStore } from '../store';
 import {
   CARD_H,
   CARD_W,
@@ -85,7 +85,7 @@ const cardBox = (x: number, y: number): Box => [x, y, x + CARD_W, y + CARD_H];
 type Families = Map<string, { parents: string[]; children: string[] }>;
 
 export function Canvas() {
-  const tree = useStore((s) => s.tree);
+  const tree = useFamily();
   const selectedId = useStore((s) => s.selectedId);
   const compareId = useStore((s) => s.compareId);
   const focus = useStore((s) => s.focus);

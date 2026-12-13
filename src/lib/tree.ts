@@ -4,7 +4,7 @@ import { isOriginalId } from './photoStore';
 import { firstLetter, nameScript, toGujarati, type Spellings } from './gujaratiNames';
 import { adoptPatronymics, middleNameOf } from './names';
 import { splitFacts } from './facts';
-import { memoRecent } from './lru';
+import { memoTree } from './shape';
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -124,7 +124,7 @@ export interface TreeIndex {
 }
 
 /** Who each person's children and partnerships are - for the last few trees looked at. */
-export const indexOf: (tree: Tree) => TreeIndex = memoRecent((tree: Tree): TreeIndex => {
+export const indexOf: (tree: Tree) => TreeIndex = memoTree((tree: Tree): TreeIndex => {
   const children = new Map<string, string[]>();
   const unions = new Map<string, Union[]>();
   for (const p of Object.values(tree.people)) {

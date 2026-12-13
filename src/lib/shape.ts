@@ -1,4 +1,5 @@
 import type { Tree } from '../types';
+import { memoRecent } from './lru';
 
 /**
  * The parts of a tree that its structure-only calculations depend on: who is in it, who
@@ -12,6 +13,23 @@ import type { Tree } from '../types';
  * token (a WeakMap, so nothing is held on to) survive those edits.
  */
 export type Shape = Readonly<{ shape: true }>;
+
+/**
+ * Whether two trees hold the very same family, differing at most in their guest list -
+ * which is changed a tick at a time, and says nothing about anyone in the tree.
+ */
+export const sameFamily = (a: Tree, b: Tree): boolean =>
+  a === b ||
+  (a.people === b.people &&
+    a.unions === b.unions &&
+    a.homeId === b.homeId &&
+    a.name === b.name &&
+    a.spellings === b.spellings &&
+    a.patronymic === b.patronymic);
+
+/** Memoises a calculation about the family in a tree, for the last few families. */
+export const memoTree = <V>(compute: (tree: Tree) => V, size?: number): ((tree: Tree) => V) =>
+  memoRecent(compute, size, sameFamily);
 
 const byTree = new WeakMap<Tree, Shape>();
 /** The structures seen most recently (undo and redo flip between a few). */

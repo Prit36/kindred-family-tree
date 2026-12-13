@@ -2,7 +2,7 @@ import type { Gender, Person, Tree } from '../types';
 import { ageOf, birthSortKey, parseDate, yearOf } from './dates';
 import { factsOf } from './facts';
 import { familyIndex } from './lines';
-import { memoRecent } from './lru';
+import { memoTree } from './shape';
 import { childrenOf, isPlaceholder } from './tree';
 
 // ---------------------------------------------------------------------------
@@ -33,7 +33,7 @@ const isLiving = (p: Person) => !p.deceased && !p.deathDate;
  * than chance allows, it isn't a birthday - and counting it would bury the real ones.
  * Returns those days, as "MM-DD".
  */
-export const standInDays: (tree: Tree) => ReadonlySet<string> = memoRecent((tree: Tree) => {
+export const standInDays: (tree: Tree) => ReadonlySet<string> = memoTree((tree: Tree) => {
   const firsts = new Map<string, number>();
   let dated = 0;
   for (const id in tree.people) {
@@ -47,7 +47,7 @@ export const standInDays: (tree: Tree) => ReadonlySet<string> = memoRecent((tree
   return out;
 }, 2);
 
-export const birthdayBook: (tree: Tree) => Book = memoRecent((tree: Tree): Book => {
+export const birthdayBook: (tree: Tree) => Book = memoTree((tree: Tree): Book => {
   const days = new Map<string, BookEntry[]>();
   const months = new Array<number>(12).fill(0);
   const standIns = standInDays(tree);
@@ -192,7 +192,7 @@ const bump = (counts: Map<string, number>, label: string) => {
 
 const BLOOD_ORDER = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
-export const familyNumbers: (tree: Tree) => FamilyNumbers = memoRecent((tree: Tree): FamilyNumbers => {
+export const familyNumbers: (tree: Tree) => FamilyNumbers = memoTree((tree: Tree): FamilyNumbers => {
   const people = Object.values(tree.people).filter((p) => !isPlaceholder(p));
   const now = new Date();
 

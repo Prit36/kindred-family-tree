@@ -18,6 +18,7 @@ import { swapLine } from './lib/canvasHandle';
 import type { Naming } from './lib/naming';
 import { emptyTree, indexOf, shortName } from './lib/tree';
 import { NO_SPELLINGS, setNameScriptSource } from './lib/gujaratiNames';
+import { sameFamily } from './lib/shape';
 import { onSaveResult, requestPersistence, saveTree } from './lib/treeStore';
 
 const VIEW_KEY = 'kindred.view.v1';
@@ -621,6 +622,16 @@ export const useStore = create<State>((set, get) => ({
     set({ naming });
   },
 }));
+
+let family: Tree | null = null;
+
+/**
+ * The tree, for drawing the family: the same object until someone in it changes, however
+ * often the guest list does. For reading only - a change made to it would lose the guest
+ * list, so changes start from the store's own tree.
+ */
+export const useFamily = () =>
+  useStore((s) => (family && sameFamily(family, s.tree) ? family : (family = s.tree)));
 
 // People's names are written in Gujarati along with everything else when ગુજરાતી is chosen.
 setNameScriptSource(() => {
