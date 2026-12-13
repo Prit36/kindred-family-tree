@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom';
 import { useStore, type ViewMode } from '../store';
 
 /** The views in the order the header lists them: moving right slides the page left. */
-const ORDER: ViewMode[] = ['tree', 'fan', 'timeline', 'cards'];
+const ORDER: ViewMode[] = ['tree', 'fan', 'timeline', 'cards', 'circle'];
 
 let current: ViewTransition | null = null;
 

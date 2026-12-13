@@ -23,6 +23,7 @@ import { deletePerson, fullName, hasPeople, pathBetween, shortName } from './lib
 import { Avatar } from './components/Avatar';
 import { Canvas } from './components/Canvas';
 import { CardsView } from './components/CardsView';
+import { CircleView } from './components/CircleView';
 import { FanView } from './components/FanView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { InsightsDialog } from './components/InsightsDialog';
@@ -46,6 +47,7 @@ const SHORTCUTS: { title: string; rows: [keys: string[], what: string][] }[] = [
       [['T'], 'Switch between the tree and the timeline'],
       [['D'], "Show the selected person's descendants as a tree of generations"],
       [['K'], "Family cards, and the Who's who? game"],
+      [['G'], 'Your circle: who to invite, and who can give blood'],
       [['L'], 'Switch names and relationships between English, ગુજરાતી and Gujarati in English letters'],
       [['H'], 'Jump back to yourself'],
       [['F'], 'Fit the tree on screen'],
@@ -80,6 +82,13 @@ const SHORTCUTS: { title: string; rows: [keys: string[], what: string][] }[] = [
       [['Space'], 'Turn the card in the spotlight over'],
       [['1', '4'], "Answer in Who's who?"],
       [['Enter'], 'The next card'],
+    ],
+  },
+  {
+    title: 'Circle',
+    rows: [
+      [['↑', '↓'], 'Invite one ring further out, or one fewer'],
+      [['F'], 'Fit every ring on screen'],
     ],
   },
   {
@@ -486,6 +495,7 @@ export default function App() {
   const timeline = useStore((s) => s.mode === 'timeline') && !empty;
   const fan = useStore((s) => s.mode === 'fan') && !empty;
   const cards = useStore((s) => s.mode === 'cards') && !empty;
+  const circle = useStore((s) => s.mode === 'circle') && !empty;
   const dragging = useFileDrop();
 
   useEffect(installTouchHold, []);
@@ -528,6 +538,9 @@ export default function App() {
       } else if (e.key.toLowerCase() === 'k') {
         const { mode, tree } = useStore.getState();
         if (hasPeople(tree)) switchView(mode === 'cards' ? 'tree' : 'cards');
+      } else if (e.key.toLowerCase() === 'g') {
+        const { mode, tree } = useStore.getState();
+        if (hasPeople(tree)) switchView(mode === 'circle' ? 'tree' : 'circle');
       } else if (e.key.toLowerCase() === 'l') {
         // English → ગુજરાતી → Gujarati in English letters → English
         const { naming, setNaming } = useStore.getState();
@@ -535,8 +548,8 @@ export default function App() {
         const next = NAMINGS[(order.indexOf(naming) + 1) % order.length];
         setNaming(next.value);
         useStore.getState().toast(`Relationship names: ${next.label}`);
-      } else if (useStore.getState().mode === 'cards') {
-        // The cards have keys of their own; nobody is selected there.
+      } else if (useStore.getState().mode === 'cards' || useStore.getState().mode === 'circle') {
+        // These views have keys of their own; nobody is selected there.
         return;
       } else if (e.key.toLowerCase() === 'b') {
         // B shows the selected person's direct line, Shift+B their whole family; pressing it
@@ -563,12 +576,13 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app${timeline ? ' is-timeline' : ''}${fan ? ' is-fan' : ''}${cards ? ' is-cards' : ''}`}>
+    <div className={`app${timeline ? ' is-timeline' : ''}${fan ? ' is-fan' : ''}${cards ? ' is-cards' : ''}${circle ? ' is-circle' : ''}`}>
       {/* The tree stays mounted under the timeline so it keeps its place. */}
       <Canvas />
       {timeline && <Timeline />}
       {fan && <FanView />}
       {cards && <CardsView />}
+      {circle && <CircleView />}
       <TopBar />
       {empty && <Welcome />}
       <Banners />

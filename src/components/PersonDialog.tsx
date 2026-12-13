@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Camera, ChevronDown, Crop, Expand, Info } from 'lucide-react';
 import type { Gender, Person, PersonInput, Relation, Tree, UnionStatus } from '../types';
 import { useStore, type Dialog } from '../store';
+import { BLOOD_GROUPS } from '../lib/circle';
 import { isBefore } from '../lib/dates';
 import type { CropView } from '../lib/crop';
 import { keepOriginal, loadPhoto, loadStoredPhoto, releasePhoto, type PhotoSource } from '../lib/files';
@@ -52,7 +53,6 @@ const GENDERS: { value: Gender; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 const opposite = (g: Gender): Gender => (g === 'male' ? 'female' : g === 'female' ? 'male' : 'other');
 

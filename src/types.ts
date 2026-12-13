@@ -65,6 +65,33 @@ export interface Tree {
    * the middle name is worked out from the tree. See lib/names.ts.
    */
   patronymic?: boolean;
+  /** Who is asked to a function, worked out home by home (lib/circle.ts). */
+  guests?: GuestList;
+}
+
+/** How much of a home an invitation asks: everyone, the couple (સજોડે), or one person. */
+export type InviteFor = 'all' | 'couple' | 'one';
+
+/**
+ * A function's guest list: every home up to `reach` steps from the person it is for, with
+ * exceptions. A home is known by its head's id.
+ */
+export interface GuestList {
+  /** What the function is: "Vidhi's wedding" */
+  name: string;
+  /** Whose function it is, or null for "me" */
+  centre: string | null;
+  reach: number;
+  /** Married sons counted in their parents' home */
+  joint: boolean;
+  /** Homes further out that are asked anyway */
+  added: string[];
+  /** Homes within reach that aren't asked */
+  skipped: string[];
+  /** Homes whose invitation has been given */
+  given: string[];
+  /** Homes not asked as a whole */
+  only: Partial<Record<string, Exclude<InviteFor, 'all'>>>;
 }
 
 export type Relation = 'parent' | 'partner' | 'child' | 'sibling';

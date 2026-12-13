@@ -170,7 +170,7 @@ const SHEET_QUERY = '(max-width: 859px) and (min-height: 501px)';
 
 export function PersonPanel() {
   // The cards have a spotlight of their own instead.
-  const person = useStore((s) => (s.selectedId && s.mode !== 'cards' ? s.tree.people[s.selectedId] : undefined));
+  const person = useStore((s) => (s.selectedId && s.mode !== 'cards' && s.mode !== 'circle' ? s.tree.people[s.selectedId] : undefined));
   // On a phone the sheet opens small - name and actions - so the tree stays in sight.
   // It stays as big as you left it while you go from person to person.
   const [expanded, setExpanded] = useState(false);

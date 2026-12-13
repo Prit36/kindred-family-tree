@@ -1,4 +1,4 @@
-import type { Person, PersonInput, Tree, Union, UnionStatus } from '../types';
+import type { GuestList, Person, PersonInput, Tree, Union, UnionStatus } from '../types';
 import type { CropView } from './crop';
 import { isOriginalId } from './photoStore';
 import { firstLetter, nameScript, toGujarati, type Spellings } from './gujaratiNames';
@@ -505,6 +505,27 @@ function spellingsOf(raw: unknown): Record<string, string> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** A saved guest list, with anyone no longer in the tree left out. */
+function guestsOf(raw: unknown, people: Record<string, Person>): GuestList | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const g = raw as Record<string, unknown>;
+  const ids = (v: unknown) =>
+    Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === 'string' && Boolean(people[id])))] : [];
+  const only: GuestList['only'] = {};
+  if (g.only && typeof g.only === 'object')
+    for (const [id, v] of Object.entries(g.only)) if (people[id] && (v === 'couple' || v === 'one')) only[id] = v;
+  return {
+    name: str(g.name),
+    centre: typeof g.centre === 'string' && people[g.centre] ? g.centre : null,
+    reach: typeof g.reach === 'number' && Number.isFinite(g.reach) ? Math.max(1, Math.round(g.reach)) : 2,
+    joint: g.joint === true,
+    added: ids(g.added),
+    skipped: ids(g.skipped),
+    given: ids(g.given),
+    only,
+  };
+}
+
 /** Accepts anything parsed from JSON and returns a well-formed tree, or throws. */
 export function sanitizeTree(raw: unknown): Tree {
   if (!raw || typeof raw !== 'object') throw new Error('Not a family tree file');
@@ -591,6 +612,8 @@ export function sanitizeTree(raw: unknown): Tree {
   const spellings = spellingsOf(src.spellings);
   if (spellings) tree.spellings = spellings;
   if (src.patronymic === true) tree.patronymic = true;
+  const guests = guestsOf(src.guests, people);
+  if (guests) tree.guests = guests;
   for (const p of Object.values(people)) {
     if (p.parentIds.length !== 2) continue;
     const [a, b] = p.parentIds;

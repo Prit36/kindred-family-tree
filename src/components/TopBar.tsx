@@ -3,6 +3,7 @@ import {
   CalendarHeart,
   Check,
   ChartGantt,
+  CircleDot,
   Download,
   Ellipsis,
   Hand,
@@ -393,12 +394,12 @@ function NamingMenu() {
   );
 }
 
-/** Tree, descendants fan, timeline or cards - one pill slides to the one on show. */
+/** Tree, descendants fan, timeline, cards or circle - one pill slides to the one on show. */
 function ViewSwitch() {
   const mode = useStore((s) => s.mode);
   const ref = useRef<HTMLDivElement>(null);
   useSlidingThumb(ref, mode);
-  const keys: Record<ViewMode, string> = { tree: 'T', timeline: 'T', fan: 'D', cards: 'K' };
+  const keys: Record<ViewMode, string> = { tree: 'T', timeline: 'T', fan: 'D', cards: 'K', circle: 'G' };
   const option = (value: ViewMode, label: string, icon: ReactNode) => (
     <button
       type="button"
@@ -419,6 +420,7 @@ function ViewSwitch() {
       {option('fan', 'Descendants', <TreeDeciduous size={15} />)}
       {option('timeline', 'Timeline', <ChartGantt size={15} />)}
       {option('cards', 'Cards', <WalletCards size={15} />)}
+      {option('circle', 'Circle', <CircleDot size={15} />)}
     </div>
   );
 }
