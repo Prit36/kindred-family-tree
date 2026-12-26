@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowLeftRight, Focus, ImageUp, Users, X } from 'lucide-react';
 import { useStore } from './store';
 import {
   adjustPhoto,
   importBackup,
   isBackupFile,
-  loadSample,
   pickPhotoFor,
   savePhoto,
   setPhotoFromFile,
@@ -22,9 +21,6 @@ import { NAMINGS, relationName } from './lib/naming';
 import { deletePerson, fullName, hasPeople, pathBetween, shortName } from './lib/tree';
 import { Avatar } from './components/Avatar';
 import { Canvas } from './components/Canvas';
-import { CardsView } from './components/CardsView';
-import { CircleView } from './components/CircleView';
-import { FanView } from './components/FanView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { InsightsDialog } from './components/InsightsDialog';
 import { Modal } from './components/Modal';
@@ -32,10 +28,15 @@ import { PersonDialog } from './components/PersonDialog';
 import { PersonPanel } from './components/PersonPanel';
 import { PhotoCropper } from './components/PhotoCropper';
 import { PhotoViewer } from './components/PhotoViewer';
-import { Timeline } from './components/Timeline';
 import { Toasts } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { Welcome } from './components/Welcome';
+import { Guide, Welcome } from './components/Welcome';
+
+// The tree and its editor are ready on first paint. Load the other views on demand.
+const CardsView = lazy(() => import('./components/CardsView').then((m) => ({ default: m.CardsView })));
+const CircleView = lazy(() => import('./components/CircleView').then((m) => ({ default: m.CircleView })));
+const FanView = lazy(() => import('./components/FanView').then((m) => ({ default: m.FanView })));
+const Timeline = lazy(() => import('./components/Timeline').then((m) => ({ default: m.Timeline })));
 
 const SHORTCUTS: { title: string; rows: [keys: string[], what: string][] }[] = [
   {
@@ -221,24 +222,19 @@ function Dialogs() {
           This removes everyone from the tree. Consider exporting a backup first.
         </ConfirmDialog>
       );
-    case 'sample': {
-      const hasPeople = Object.keys(tree.people).length > 0;
+    case 'guide':
+      return <Guide />;
+    case 'leaveSample':
       return (
         <ConfirmDialog
-          title="Load the sample family?"
-          confirmLabel="Load sample"
+          title="Leave the sample family?"
+          confirmLabel="Exit sample"
           onClose={closeDialog}
-          onConfirm={() => {
-            loadSample();
-            closeDialog();
-          }}
+          onConfirm={useStore.getState().leaveSample}
         >
-          {hasPeople
-            ? 'This replaces your current tree with a fictional family. You can undo it straight away, but exporting a backup first is safest.'
-            : 'A fictional four-generation family to explore before starting your own.'}
+          Your edits to the sample will be discarded. To keep a copy, cancel and choose Export backup from the menu.
         </ConfirmDialog>
       );
-    }
     case 'shortcuts':
       return <ShortcutsDialog onClose={closeDialog} />;
     case 'insights':
@@ -397,19 +393,18 @@ function FocusBanner() {
         data-tip={linesOn ? 'Back to the family (B)' : 'Back to the whole tree (B)'}
       >
         <Users size={15} />
+        <span>{linesOn ? 'Back to family' : 'Show everyone'}</span>
       </button>
     </div>
   );
 }
 
-/**
- * Stacked under the top bar, centred in the space left of where the details panel goes -
- * whether or not it is open, so a banner never slides when the panel opens or closes.
- */
+/** Show each filter only on views it affects. */
 function Banners() {
+  const fan = useStore((s) => s.mode === 'fan');
   return (
     <div className="compare-wrap">
-      <FocusBanner />
+      {!fan && <FocusBanner />}
       <CompareBanner />
     </div>
   );
@@ -491,6 +486,7 @@ function useFileDrop(): boolean {
 
 export default function App() {
   const empty = useStore((s) => !hasPeople(s.tree));
+  const preview = useStore((s) => Boolean(s.sampleReturn));
   const dialogOpen = useStore((s) => s.dialog !== null);
   const timeline = useStore((s) => s.mode === 'timeline') && !empty;
   const fan = useStore((s) => s.mode === 'fan') && !empty;
@@ -578,14 +574,15 @@ export default function App() {
   return (
     <div className={`app${timeline ? ' is-timeline' : ''}${fan ? ' is-fan' : ''}${cards ? ' is-cards' : ''}${circle ? ' is-circle' : ''}`}>
       {/* The tree stays mounted under the timeline so it keeps its place. */}
-      <Canvas />
-      {timeline && <Timeline />}
-      {fan && <FanView />}
-      {cards && <CardsView />}
-      {circle && <CircleView />}
-      <TopBar />
-      {empty && <Welcome />}
-      <Banners />
+      {!empty && <Canvas key={preview ? 'sample' : 'family'} />}
+      <Suspense fallback={<div className="view-loading" role="status">Loading view…</div>}>
+        {timeline && <Timeline />}
+        {fan && <FanView />}
+        {cards && <CardsView />}
+        {circle && <CircleView />}
+      </Suspense>
+      {empty ? <Welcome /> : <TopBar key={preview ? 'sample-bar' : 'family-bar'} />}
+      {!cards && !circle && <Banners />}
       <PersonPanel />
       <Dialogs />
       <Toasts />

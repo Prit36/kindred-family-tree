@@ -770,7 +770,7 @@ function Details({
           </p>
         )}
 
-        <section className="pp-family" aria-label="Family">
+        {total > 1 && <section className="pp-family" aria-label="Family">
           {/* Keep the family heading and scope selector on one balanced line. */}
           <div className="pp-family-head">
             <h3>{LIFE_WORDS[naming].family}</h3>
@@ -838,7 +838,7 @@ function Details({
               </div>
             )}
           </div>
-        </section>
+        </section>}
       </div>
 
       <footer className="pp-foot">
@@ -942,12 +942,12 @@ function treeLines(root: HTMLElement): string {
 function AddMenu({ options, onPick }: { options: AddOption[]; onPick: (relation: Relation) => void }) {
   return (
     <FootMenu
-      className="pp-add-btn"
+      className="pp-add-btn btn-primary"
       label="Add a relative"
       tip="Add a relative"
       button={
         <>
-          <Plus size={15} /> Add <ChevronDown size={14} className="pp-add-chevron" />
+            <Plus size={15} /> Add<span className="add-caption"> relative</span><ChevronDown size={14} className="pp-add-chevron" />
         </>
       }
       popClass="pp-add-pop"

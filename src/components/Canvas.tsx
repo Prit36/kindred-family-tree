@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { select } from 'd3-selection';
 import 'd3-transition';
 import { zoom, zoomIdentity, zoomTransform, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
-import { EyeOff, House, Maximize, Minus, Network, Plus, UsersRound } from 'lucide-react';
+import { EyeOff, House, Map as MapIcon, Maximize, Minus, Network, Plus, UsersRound } from 'lucide-react';
 import type { Relation, Tree } from '../types';
 import { shownLine, trailOf, useFamily, useStore } from '../store';
 import {
@@ -30,6 +30,7 @@ import { addRelative } from '../lib/actions';
 import { downloadTreePng } from '../lib/files';
 import { canvasHandle } from '../lib/canvasHandle';
 import { PersonCard } from './PersonCard';
+import { TreeOverview, type OverviewHandle } from './TreeOverview';
 import { SidesLegend } from './SidesLegend';
 import type { DeckCard } from './FamilyDeck';
 import { FamilyBar } from './FamilyBar';
@@ -64,7 +65,6 @@ const MIN_ZOOM = 0.15;
  */
 const FAR_ZOOM = 0.62;
 const MAX_ZOOM = 2;
-const TOP_INSET = 52;
 /** How long after the tree changes newly shown people and lines fade in. */
 const FRESH_MS = 700;
 
@@ -102,6 +102,16 @@ export function Canvas() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<ZoomBehavior<HTMLDivElement, unknown> | null>(null);
+  const percentRef = useRef<HTMLButtonElement>(null);
+  const overviewRef = useRef<OverviewHandle>(null);
+  const [mapOpen, setMapOpen] = useState(() => window.innerWidth >= 860);
+  const manuallyMoved = useRef(false);
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 860px)');
+    const adapt = () => setMapOpen(wide.matches);
+    wide.addEventListener('change', adapt);
+    return () => wide.removeEventListener('change', adapt);
+  }, []);
 
   // What is drawn: the area around the screen, the zoom level's style of card, and - while
   // an image is being saved - everything, in full.
@@ -158,6 +168,9 @@ export function Canvas() {
       };
       const id =
         [foldedAt.current, selectedId, prev.selectedId].find(usable) ??
+        // Expanding a branch should keep its subject in place even when
+        // another generation happens to be closer to the screen centre.
+        (!focusId && usable(prev.focusId) ? prev.focusId : undefined) ??
         nearestMiddle() ??
         [prev.focusId, tree.homeId].find(usable) ??
         Object.keys(prev.layout.nodes).find(usable);
@@ -420,10 +433,17 @@ export function Canvas() {
         if (e.type === 'wheel') return true;
         if (e.button) return false;
         // Let buttons on the canvas be clicked without starting a drag.
-        return !(e.target as HTMLElement).closest('.quick-add, .branch-toggle, .bridge, .canvas-controls, .sides, .line-head');
+        return !(e.target as HTMLElement).closest('.quick-add, .branch-toggle, .bridge, .canvas-controls, .sides, .line-head, .tree-overview');
       })
-      .on('zoom', (event: { transform: ZoomTransform }) => {
+      // Keep the canvas on a separate layer during motion only. At rest
+      // the browser can rasterize names at their actual position and scale.
+      .on('start', () => { world.style.willChange = 'transform'; })
+      .on('end', () => { world.style.removeProperty('will-change'); })
+      .on('zoom', (event: { transform: ZoomTransform; sourceEvent?: Event }) => {
+        if (event.sourceEvent) manuallyMoved.current = true;
         const t = event.transform;
+        if (percentRef.current) percentRef.current.textContent = `${Math.round(t.k * 100)}%`;
+        overviewRef.current?.sync(t);
         world.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.k})`;
         // The line moves out from under the pointer, so whatever it explained goes.
         if (lineHover.get()) lineHover.set(null);
@@ -442,35 +462,29 @@ export function Canvas() {
     zoomRef.current = behavior;
     select(viewport).call(behavior).on('dblclick.zoom', null);
     syncView(zoomTransform(viewport));
-    // A bigger window shows more of the tree.
-    const resize = new ResizeObserver(() => {
-      syncView(zoomTransform(viewport));
-      measureDeck();
-    });
-    resize.observe(viewport);
     return () => {
-      resize.disconnect();
       select(viewport).on('.zoom', null);
       lineHover.set(null);
     };
-  }, [syncView, drawThreads, measureDeck]);
+  }, [syncView, drawThreads]);
 
   /** Screen area not covered by the top bar or the details panel. */
   const visibleArea = useCallback(() => {
     const viewport = viewportRef.current!;
     const left = 0;
     // Below the top bar - and below the family bar, when there is one.
-    const deckEl = viewport.querySelector('.line-head');
-    const top = deckEl
-      ? Math.max(TOP_INSET, deckEl.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top + 16)
-      : TOP_INSET;
+    const deckEl = viewport.querySelector('.line-head') ?? document.querySelector('.app:not(.is-fan, .is-timeline) .focus-banner');
+    const inset = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+    const top = Math.max(inset, deckEl?.getBoundingClientRect().bottom ?? 0) + 12;
     let right = viewport.clientWidth;
     let bottom = viewport.clientHeight;
+    if (viewport.clientWidth >= 860) bottom -= viewport.querySelector('.tree-overview') ? 105 : 57;
     // The panel docks to the right on wide screens and becomes a bottom sheet on narrow ones.
     const panel = document.querySelector('.panel')?.getBoundingClientRect();
+    if (!panel && viewport.clientWidth <= 640 && viewport.clientHeight > 500) bottom -= 68;
     if (panel) {
       if (panel.width < viewport.clientWidth * 0.6) right = viewport.clientWidth - panel.width - 24;
-      else bottom = Math.max(top + 120, panel.top - 12);
+      else bottom = Math.max(top + 120, bottom - panel.height - 16);
     }
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   }, []);
@@ -478,7 +492,8 @@ export function Canvas() {
   const moveTo = useCallback((t: ZoomTransform, animate: boolean) => {
     const viewport = viewportRef.current!;
     const behavior = zoomRef.current!;
-    if (animate) select(viewport).transition().duration(480).call(behavior.transform, t);
+    if (animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      select(viewport).transition().duration(410).call(behavior.transform, t);
     else select(viewport).interrupt().call(behavior.transform, t);
   }, []);
 
@@ -618,13 +633,13 @@ export function Canvas() {
   useLayoutEffect(markArrival);
 
   // Respond to "fit", "focus on person" and "make sure person is visible" requests.
-  useEffect(() => {
+  const applyView = useCallback((resizing: boolean) => {
     const viewport = viewportRef.current!;
     const { nodes, bounds } = layoutRef.current;
     const area = visibleArea();
     // While families are swapped the cards fly as a whole, so the view jumps straight there.
-    const animate = view.nonce > 0 && performance.now() > instantUntil.current;
-    const margin = 56;
+    const animate = !resizing && view.nonce > 0 && performance.now() > instantUntil.current;
+    const margin = 24;
     const fitK = Math.max(
       MIN_ZOOM,
       Math.min(1, (area.width - margin * 2) / bounds.width, (area.height - margin * 2) / bounds.height),
@@ -667,12 +682,21 @@ export function Canvas() {
       const { tree: t, lines: l, focus: f } = useStore.getState();
       const startId = (!f && l.on && trailOf(t, l).at(-1)?.via) || t.homeId;
       const home = startId ? nodes[startId] : undefined;
-      // A phone needs a little more size before names can be read.
-      const readable = area.width < 600 ? 0.55 : 0.4;
-      if (!animate && k < readable && home) {
-        const hk = 0.8;
-        const hx = area.left + area.width / 2 - (home.x + CARD_W / 2) * hk;
-        const hy = area.top + area.height / 2 - (home.y + CARD_H / 2) * hk;
+      // On opening, show the home family at a readable scale. An explicit Fit
+      // still shows every card, even when that requires the compact labels.
+      if (view.nonce === 0 && k < 0.73 && home) {
+        // On a phone the home couple can often fit side by side.
+        const pair = area.width < 600
+          ? layoutRef.current.unions.find((u) => u.adjacent && (u.a === startId || u.b === startId))
+          : undefined;
+        const partner = pair && nodes[pair.a === startId ? pair.b : pair.a];
+        const hk = partner ? Math.max(0.64, Math.min(0.86, (area.width - 28) / (CARD_W + Math.abs(partner.x - home.x)))) : 0.86;
+        const place = (start: number, size: number, min: number, extent: number, center: number) =>
+          start + (extent * hk <= size - margin * 2
+            ? (size - extent * hk) / 2 - min * hk
+            : Math.max(size - margin - (min + extent) * hk, Math.min(margin - min * hk, size / 2 - center * hk)));
+        const hx = place(area.left, area.width, bounds.minX, bounds.width, pair?.midX ?? home.x + CARD_W / 2);
+        const hy = place(area.top, area.height, bounds.minY, bounds.height, home.y + CARD_H / 2);
         moveTo(zoomIdentity.translate(hx, hy).scale(hk), false);
         return;
       }
@@ -696,15 +720,75 @@ export function Canvas() {
         sy + CARD_H * current.k <= area.bottom - pad;
       if (inView) return;
     }
-    const k = view.kind === 'line' ? Math.min(1, Math.max(current.k, 0.8)) : current.k < 0.5 ? 0.85 : current.k;
+    const k = view.kind === 'line' ? Math.min(1, Math.max(current.k, 0.8)) : current.k < FAR_ZOOM ? 0.85 : current.k;
     const x = area.left + area.width / 2 - (pos.x + CARD_W / 2) * k;
     const y = area.top + area.height / 2 - (pos.y + CARD_H / 2) * k;
     moveTo(zoomIdentity.translate(x, y).scale(k), animate);
   }, [view, moveTo, visibleArea, markArrival]);
 
-  const zoomBy = (factor: number) => {
+  useEffect(() => {
+    manuallyMoved.current = false;
+    applyView(false);
+  }, [applyView]);
+
+  // When the screen rotates, refit the tree or keep the user's chosen point
+  // in the middle of the space remaining beside (or above) the details panel.
+  useEffect(() => {
+    const el = viewportRef.current!;
+    let previous = visibleArea();
+    let w = el.clientWidth;
+    let h = el.clientHeight;
+    const resize = new ResizeObserver(() => {
+      const next = visibleArea();
+      if (w !== el.clientWidth || h !== el.clientHeight) {
+        w = el.clientWidth;
+        h = el.clientHeight;
+        if (manuallyMoved.current) {
+          const t = zoomTransform(el);
+          let dx = (next.width - previous.width) / 2;
+          let dy = next.top - previous.top + (next.height - previous.height) / 2;
+          // Keep a previously visible selection on screen when the panel changes sides.
+          const node = selectedId && layoutRef.current.nodes[selectedId];
+          if (node) {
+            const x = t.applyX(node.x + CARD_W / 2);
+            const y = t.applyY(node.y + CARD_H / 2);
+            if (x >= previous.left && x <= previous.right && y >= previous.top && y <= previous.bottom) {
+              const padX = Math.min(next.width / 2, CARD_W * t.k / 2 + 20);
+              const padY = Math.min(next.height / 2, CARD_H * t.k / 2 + 20);
+              dx = Math.max(next.left + padX - x, Math.min(next.right - padX - x, dx));
+              dy = Math.max(next.top + padY - y, Math.min(next.bottom - padY - y, dy));
+            }
+          }
+          moveTo(zoomIdentity.translate(t.x + dx, t.y + dy).scale(t.k), false);
+        } else applyView(true);
+        syncView(zoomTransform(el));
+        measureDeck();
+      }
+      previous = next;
+    });
+    resize.observe(el);
+    const panel = document.querySelector('.panel');
+    if (panel) resize.observe(panel);
+    return () => resize.disconnect();
+  }, [applyView, visibleArea, moveTo, measureDeck, syncView, selectedId]);
+
+  const center = (x: number, y: number) => {
+    manuallyMoved.current = true;
     const viewport = viewportRef.current!;
-    select(viewport).transition().duration(220).call(zoomRef.current!.scaleBy, factor);
+    const { k } = zoomTransform(viewport);
+    const { left, top, width, height } = visibleArea();
+    moveTo(zoomIdentity.translate(left + width / 2 - x * k, top + height / 2 - y * k).scale(k), false);
+  };
+
+  const zoomBy = (factor: number) => {
+    manuallyMoved.current = true;
+    const viewport = viewportRef.current!;
+    const { left, top, width, height } = visibleArea();
+    const point: [number, number] = [left + width / 2, top + height / 2];
+    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomTransform(viewport).k * factor));
+    const target = select(viewport).interrupt();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) target.call(zoomRef.current!.scaleTo, next, point);
+    else target.transition().duration(220).call(zoomRef.current!.scaleTo, next, point);
   };
 
 
@@ -851,14 +935,17 @@ export function Canvas() {
       lineHover.set({ ...target, x: e.clientX - box.left, y: e.clientY - box.top, pinned, ids });
     };
     return {
-      onPointerOver: (e: React.PointerEvent) => {
-        if (e.buttons) return; // panning across lines
-        const target = targetOf(e);
-        if (target) show(target, e, false);
-      },
+      // A newly opened tree can land under a stationary pointer. Wait for
+      // intentional movement before covering it with a relationship card.
       onPointerMove: (e: React.PointerEvent) => {
+        if (e.buttons || e.pointerType === 'touch') return;
         const cur = lineHover.get();
-        if (!cur || cur.pinned || e.buttons) return;
+        if (cur?.pinned) return;
+        if (!cur) {
+          const target = targetOf(e);
+          if (target) show(target, e, false);
+          return;
+        }
         const box = viewportRef.current!.getBoundingClientRect();
         lineHover.set({ ...cur, x: e.clientX - box.left, y: e.clientY - box.top });
       },
@@ -878,6 +965,7 @@ export function Canvas() {
     <div
       ref={viewportRef}
       className="viewport"
+      data-solo={total === 1 || undefined}
       data-zoom={drawFar ? 'far' : 'near'}
       onPointerOver={(e) => {
         const bridge = (e.target as Element).closest<HTMLElement>('.bridge[data-line]');
@@ -889,7 +977,7 @@ export function Canvas() {
       }}
       onClick={(e) => {
         if (lineHover.get()) lineHover.set(null);
-        if (!(e.target as HTMLElement).closest('.card-slot, .canvas-controls, .sides, .line-head')) select_(null);
+        if (!(e.target as HTMLElement).closest('.card-slot, .canvas-controls, .sides, .line-head, .tree-overview')) select_(null);
       }}
     >
       <svg ref={threadsRef} className="deck-threads" aria-hidden="true">
@@ -1009,6 +1097,7 @@ export function Canvas() {
           </svg>
 
           <Cards
+            solo={total === 1}
             tree={tree}
             nameStyle={nameStyle}
             layout={layout}
@@ -1077,6 +1166,13 @@ export function Canvas() {
 
       <HoverTip tree={tree} layout={layout} families={families} unionById={unionById} toneOf={toneOf} viewportRef={viewportRef} />
 
+      {visible.size > 6 && mapOpen && (
+        <TreeOverview
+          ref={overviewRef} layout={layout} selectedId={selectedId} homeId={tree.homeId}
+          viewport={viewportRef} visibleArea={visibleArea} center={center}
+        />
+      )}
+
       {total > 0 && (
         <div className="canvas-controls">
           <SidesLegend />
@@ -1084,6 +1180,11 @@ export function Canvas() {
             <button type="button" className="icon-btn zoom-step" onClick={() => zoomBy(1 / 1.35)} data-tip="Zoom out (−)" aria-label="Zoom out">
               <Minus size={17} />
             </button>
+            <button
+              type="button" className="zoom-percent" ref={percentRef}
+              onClick={() => zoomBy(1 / zoomTransform(viewportRef.current!).k)}
+              aria-label="Reset zoom to 100%" data-tip="Reset zoom"
+            >100%</button>
             <button type="button" className="icon-btn zoom-step" onClick={() => zoomBy(1.35)} data-tip="Zoom in (+)" aria-label="Zoom in">
               <Plus size={17} />
             </button>
@@ -1096,6 +1197,14 @@ export function Canvas() {
             >
               <Maximize size={16} />
             </button>
+            {visible.size > 6 && (
+              <button
+                type="button" className="icon-btn map-toggle" aria-pressed={mapOpen}
+                onClick={() => setMapOpen(!mapOpen)} data-tip="Overview map" aria-label="Overview map"
+              >
+                <MapIcon size={16} />
+              </button>
+            )}
             {home && (
               <button
                 type="button"
@@ -1151,6 +1260,7 @@ export function Canvas() {
 }
 
 interface CardsProps {
+  solo: boolean;
   tree: Tree;
   nameStyle: unknown;
   layout: TreeLayout;
@@ -1174,6 +1284,7 @@ interface CardsProps {
 
 /** The cards on screen (and whoever is selected or compared, wherever they are). */
 function Cards({
+  solo,
   tree,
   nameStyle,
   layout,
@@ -1213,6 +1324,7 @@ function Cards({
         compared={id === compareId}
         onPath={Boolean(pathCards?.has(id)) && id !== selectedId}
         isHome={id === tree.homeId}
+        solo={solo}
         placeholder={placeholders.has(id)}
         relation={kin.get(id) ?? ''}
         tone={side ? side.tone : null}
@@ -1297,8 +1409,9 @@ function HoverTip({ tree, viewportRef, ...props }: HoverProps & { tree: Tree; vi
   const vp = viewportRef.current;
   const w = vp?.clientWidth ?? 0;
   const h = vp?.clientHeight ?? 0;
-  const left = hover.x > w - 300 ? undefined : hover.x + 16;
-  const right = left === undefined ? w - hover.x + 16 : undefined;
+  const width = Math.min(300, w - 32);
+  const left = hover.x > w - width - 32 ? undefined : hover.x + 16;
+  const right = left === undefined ? Math.min(w - width - 16, w - hover.x + 16) : undefined;
   const top = hover.y > h - 220 ? undefined : hover.y + 18;
   const bottom = top === undefined ? h - hover.y + 14 : undefined;
   return (

@@ -3,7 +3,7 @@
   "short_name": "Kindred",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5f1e8",
-  "theme_color": "#2f6f5e",
+  "background_color": "#f7f6ee",
+  "theme_color": "#225c41",
   "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

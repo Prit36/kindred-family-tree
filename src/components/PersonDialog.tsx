@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Camera, ChevronDown, Crop, Expand, Info } from 'lucide-react';
+import { Camera, ChevronDown, Crop, Expand, Info, Languages } from 'lucide-react';
 import type { Gender, Person, PersonInput, Relation, Tree, UnionStatus } from '../types';
 import { useStore, type Dialog } from '../store';
 import { BLOOD_GROUPS } from '../lib/circle';
@@ -125,8 +125,11 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
 
   const [draft, setDraft] = useState<PersonInput>(() => initialDraft(tree, spec));
   const [mode, setMode] = useState<'new' | 'existing'>('new');
+  const naming = useStore((s) => s.naming);
+  const [showGujarati, setShowGujarati] = useState(naming !== 'en');
   const [showMore, setShowMore] = useState(spec.type === 'edit');
   const [status, setStatus] = useState<UnionStatus>('married');
+  const [nameError, setNameError] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -215,7 +218,7 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
         : `Add ${shortName(anchor)}'s ${RELATION_WORD[spec.relation]}`;
   const subtitle =
     spec.type === 'first'
-      ? 'You can add parents, siblings, a partner and children from here.'
+      ? 'A name is enough to begin. You can add the rest later.'
       : placeholderChildren.length > 0
         ? `Parent of ${listNames(placeholderChildren)}. Add whatever you know - even just a name.`
         : undefined;
@@ -231,6 +234,8 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
       setPhotoError(err instanceof Error ? err.message : "That image couldn't be read");
     }
   };
+
+  const hasAvatar = Boolean(draft.photo || draft.firstName.trim() || draft.lastName.trim());
 
   const removePhoto = () => set({ photo: '', photoOriginal: '', photoCrop: null });
 
@@ -256,6 +261,11 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
     e.preventDefault();
     if (mode === 'new' && deathError) return;
     const lastName = draft.lastName.trim();
+    if (spec.type === 'first' && !draft.firstName.trim() && !lastName) {
+      setNameError(true);
+      formRef.current?.querySelector<HTMLInputElement>('.name-fields input')?.focus();
+      return;
+    }
     const birthName = draft.birthName.trim();
     const clean: PersonInput = {
       ...draft,
@@ -281,6 +291,7 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
 
     if (spec.type === 'first') {
       const created = createPerson(tree, clean);
+      useStore.getState().setMode('tree');
       commit(named(tidyMiddleName(created.tree, created.id)));
       closeDialog();
       select(created.id, true);
@@ -373,51 +384,53 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
           <>
             <div className="name-row">
               <div className="form-photo">
-              <button
-                type="button"
-                className="photo-btn"
-                onClick={() => fileRef.current?.click()}
-                aria-label={draft.photo ? 'Change photo' : 'Add photo'}
-                data-tip={draft.photo ? 'Change photo' : 'Add photo'}
-              >
-                <Avatar person={draft} size={72} />
-                <span className="photo-badge">
-                  <Camera size={13} />
-                </span>
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => {
-                  void onPhoto(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-            {(draft.photo || photoError) && (
-              <details className="photo-actions">
-                <summary aria-label="Photo actions">Photo <ChevronDown size={12} /></summary>
-                <div className="photo-meta">
-                {photoError && <span className="error-text">{photoError}</span>}
+                <button
+                  type="button"
+                  className="photo-btn"
+                  onClick={() => fileRef.current?.click()}
+                  aria-label={draft.photo ? 'Change photo' : 'Add photo'}
+                  data-tip={draft.photo ? 'Change photo' : 'Add photo'}
+                >
+                  {hasAvatar ? (
+                    <Avatar person={draft} size={64} />
+                  ) : (
+                    <span className="empty-photo"><Camera size={23} /></span>
+                  )}
+                  {hasAvatar && (
+                    <span className="photo-badge"><Camera size={14} /></span>
+                  )}
+                </button>
+                {!draft.photo && <label className="photo-caption" htmlFor="person-photo">Add photo</label>}
+                <input
+                  id="person-photo"
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    void onPhoto(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                {photoError && <span className="error-text" role="alert">{photoError}</span>}
                 {draft.photo && (
-                  <button type="button" className="link-btn" onClick={() => setViewing(true)}>
-                    <Expand size={14} /> View
-                  </button>
+                  <details className="photo-actions">
+                    <summary aria-label="Photo actions">Photo <ChevronDown size={12} /></summary>
+                    <div className="photo-meta">
+                      <button type="button" className="link-btn" onClick={() => setViewing(true)}>
+                        <Expand size={14} /> View
+                      </button>
+                      {draft.photoOriginal && (
+                        <button type="button" className="link-btn" onClick={() => void adjustPhoto()}>
+                          <Crop size={14} /> Adjust
+                        </button>
+                      )}
+                      <button type="button" className="link-btn" onClick={removePhoto}>
+                        Remove photo
+                      </button>
+                    </div>
+                  </details>
                 )}
-                {draft.photo && draft.photoOriginal && (
-                  <button type="button" className="link-btn" onClick={() => void adjustPhoto()}>
-                    <Crop size={14} /> Adjust
-                  </button>
-                )}
-                {draft.photo && (
-                  <button type="button" className="link-btn" onClick={removePhoto}>
-                    Remove photo
-                  </button>
-                )}
-                </div>
-              </details>
-            )}
               </div>
               <div className="name-fields">
                 <label className="field">
@@ -427,7 +440,8 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
                     value={draft.firstName}
                     autoFocus
                     autoComplete="off"
-                    onChange={(e) => set({ firstName: e.target.value })}
+                    aria-invalid={nameError}
+                    onChange={(e) => { setNameError(false); set({ firstName: e.target.value }); }}
                   />
                 </label>
                 <label className="field">
@@ -436,9 +450,34 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
                     className="input"
                     value={draft.lastName}
                     autoComplete="off"
-                    onChange={(e) => set({ lastName: e.target.value })}
+                    aria-invalid={nameError}
+                    onChange={(e) => { setNameError(false); set({ lastName: e.target.value }); }}
                   />
                 </label>
+                {(patronymic || draft.middleName) && (
+                  <label className="field name-middle">
+                    <span className="field-label">
+                      {!patronymic ? 'Middle name' : draft.gender === 'female' ? "Husband's or father's name" : "Father's name"}
+                    </span>
+                    <input
+                      className="input"
+                      value={draft.middleName}
+                      // What the tree says already; typing here replaces it.
+                      placeholder={middleFromTree}
+                      autoComplete="off"
+                      onChange={(e) => set({ middleName: e.target.value })}
+                    />
+                  </label>
+                )}
+                {nameError && <span className="error-text name-middle" role="alert">Enter a first or last name to start your tree.</span>}
+                <button type="button" className="spelling-toggle name-middle" aria-expanded={showGujarati} onClick={() => setShowGujarati(!showGujarati)}>
+                  <Languages size={16} /> Gujarati spelling <ChevronDown size={15} />
+                </button>
+              </div>
+            </div>
+
+            {showGujarati && (
+              <div className="field-row">
                 <label className="field" lang="gu">
                   <span className="field-label">નામ</span>
                   <input
@@ -459,24 +498,8 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
                     onChange={(e) => setGuLast(e.target.value)}
                   />
                 </label>
-                {(patronymic || draft.middleName) && (
-                  <label className="field name-middle">
-                    <span className="field-label">
-                      {!patronymic ? 'Middle name' : draft.gender === 'female' ? "Husband's or father's name" : "Father's name"}
-                    </span>
-                    <input
-                      className="input"
-                      value={draft.middleName}
-                      // What the tree says already; typing here replaces it.
-                      placeholder={middleFromTree}
-                      autoComplete="off"
-                      onChange={(e) => set({ middleName: e.target.value })}
-                    />
-                  </label>
-                )}
               </div>
-            </div>
-
+            )}
 
             <div className="field-row identity-row">
               <div className="field">
@@ -488,110 +511,114 @@ export function PersonDialog({ spec }: { spec: PersonDialogSpec }) {
 
               <div className="field">
                 <span className="field-label">
-                  Born
+                  Birth date <small>Year alone is fine</small>
                 </span>
                 <DateInput label="Born" value={draft.birthDate} onChange={(v) => set({ birthDate: v })} />
               </div>
             </div>
 
-            {!showMore && (
-              <button type="button" className="link-btn more-btn" onClick={() => setShowMore(true)}>
-                <ChevronDown size={15} /> More details
-              </button>
-            )}
+            <button type="button" className="more-btn" aria-expanded={showMore} onClick={() => {
+              // Keep any invalid death date in view so it can be corrected.
+              const invalid = formRef.current?.querySelector<HTMLInputElement>('.more-fields :invalid');
+              if (showMore && invalid) return invalid.reportValidity();
+              setShowMore(!showMore);
+            }}>
+              {showMore ? 'Fewer details' : 'More details'}
+              {!showMore && <span>Birthplace, occupation, notes and more</span>}
+              <ChevronDown size={17} />
+            </button>
+            {!showMore && deathError && <span className="error-text" role="alert">{deathError}. Check the date of death in More details.</span>}
 
-            {showMore && (
-              <>
-                <div className="field-row">
-                  <label className="field">
-                    <span className="field-label">
-                      Surname at birth <small>- if it changed</small>
-                    </span>
-                    <input
-                      className="input"
-                      value={draft.birthName}
-                      autoComplete="off"
-                      onChange={(e) => set({ birthName: e.target.value })}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">Birthplace</span>
-                    <input
-                      className="input"
-                      value={draft.birthPlace}
-                      autoComplete="off"
-                      onChange={(e) => set({ birthPlace: e.target.value })}
-                    />
-                  </label>
-                </div>
-
-                <div className="field-row facts-row">
-                  <label className="field">
-                    <span className="field-label">Occupation</span>
-                    <input
-                      className="input"
-                      value={draft.occupation}
-                      autoComplete="off"
-                      onChange={(e) => set({ occupation: e.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Education</span>
-                    <input
-                      className="input"
-                      value={draft.education}
-                      autoComplete="off"
-                      onChange={(e) => set({ education: e.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Blood group</span>
-                    <select className="input" value={draft.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
-                      <option value="">-</option>
-                      {(BLOOD_GROUPS.includes(draft.bloodGroup) || !draft.bloodGroup ? BLOOD_GROUPS : [draft.bloodGroup, ...BLOOD_GROUPS]).map((g) => (
-                        <option key={g} value={g}>
-                          {g}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="field-row is-death">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={draft.deceased}
-                      onChange={(e) => set({ deceased: e.target.checked })}
-                    />
-                    <span>Has passed away</span>
-                  </label>
-                  {draft.deceased && (
-                    <div className="field">
-                      <span className="field-label">Died</span>
-                      <DateInput label="Died" value={draft.deathDate} onChange={(v) => set({ deathDate: v })} />
-                      {deathError && (
-                        <span className="field-note is-error" role="alert">
-                          {deathError}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
+            <div className="more-fields" hidden={!showMore}>
+              <div className="field-row">
                 <label className="field">
-                  <span className="field-label">Notes</span>
-                  <textarea
+                  <span className="field-label">
+                    Surname at birth <small>- if it changed</small>
+                  </span>
+                  <input
                     className="input"
-                    rows={3}
-                    value={draft.notes}
-                    placeholder="Stories, anything worth remembering"
-                    onChange={(e) => set({ notes: e.target.value })}
+                    value={draft.birthName}
+                    autoComplete="off"
+                    onChange={(e) => set({ birthName: e.target.value })}
                   />
                 </label>
-              </>
-            )}
+
+                <label className="field">
+                  <span className="field-label">Birthplace</span>
+                  <input
+                    className="input"
+                    value={draft.birthPlace}
+                    autoComplete="off"
+                    onChange={(e) => set({ birthPlace: e.target.value })}
+                  />
+                </label>
+              </div>
+
+              <div className="field-row facts-row">
+                <label className="field">
+                  <span className="field-label">Occupation</span>
+                  <input
+                    className="input"
+                    value={draft.occupation}
+                    autoComplete="off"
+                    onChange={(e) => set({ occupation: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Education</span>
+                  <input
+                    className="input"
+                    value={draft.education}
+                    autoComplete="off"
+                    onChange={(e) => set({ education: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Blood group</span>
+                  <select className="input" value={draft.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
+                    <option value="">-</option>
+                    {(BLOOD_GROUPS.includes(draft.bloodGroup) || !draft.bloodGroup ? BLOOD_GROUPS : [draft.bloodGroup, ...BLOOD_GROUPS]).map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="field-row is-death">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={draft.deceased}
+                    onChange={(e) => set({ deceased: e.target.checked })}
+                  />
+                  <span>Has passed away</span>
+                </label>
+                {draft.deceased && (
+                  <div className="field">
+                    <span className="field-label">Died</span>
+                    <DateInput label="Died" value={draft.deathDate} onChange={(v) => set({ deathDate: v })} />
+                    {deathError && (
+                      <span className="field-note is-error" role="alert">
+                        {deathError}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <label className="field">
+                <span className="field-label">Notes</span>
+                <textarea
+                  className="input"
+                  rows={3}
+                  value={draft.notes}
+                  placeholder="Stories, anything worth remembering"
+                  onChange={(e) => set({ notes: e.target.value })}
+                />
+              </label>
+            </div>
           </>
         )}
 

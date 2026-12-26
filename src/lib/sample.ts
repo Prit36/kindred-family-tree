@@ -1,17 +1,17 @@
 import type { Gender, PersonInput, Tree, UnionStatus } from '../types';
 import { blankInput, createPerson, emptyTree, linkChild, linkPartner } from './tree';
+// Inline portraits travel with exported backups, just like user-added photos.
+import alexPhoto from '../assets/morgans/alex.webp?inline';
+import mayaPhoto from '../assets/morgans/maya.webp?inline';
+import robertPhoto from '../assets/morgans/robert.webp?inline';
+import helenPhoto from '../assets/morgans/helen.webp?inline';
+import leoPhoto from '../assets/morgans/leo.webp?inline';
+import islaPhoto from '../assets/morgans/isla.webp?inline';
+import emmaPhoto from '../assets/morgans/emma.webp?inline';
+import danielPhoto from '../assets/morgans/daniel.webp?inline';
+import ruthPhoto from '../assets/morgans/ruth.webp?inline';
 
 type Extra = Partial<Pick<PersonInput, 'birthName' | 'birthPlace' | 'deathDate' | 'deceased' | 'notes' | 'photo'>>;
-
-/** A simple silhouette portrait, stored inline as an SVG data URL. */
-function portrait(background: string, figure: string): string {
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">` +
-    `<rect width="100" height="100" fill="${background}"/>` +
-    `<circle cx="50" cy="40" r="18" fill="${figure}"/>` +
-    `<path d="M18 100c0-22 14-36 32-36s32 14 32 36z" fill="${figure}"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
 
 /**
  * A fictional family for trying the app out. It covers most of what Kindred does: four
@@ -49,16 +49,16 @@ export function sampleTree(): Tree {
   const alex = add('Alex', 'Morgan', 'male', '1990-04-12', {
     birthPlace: 'Bristol',
     notes: 'Keeper of the family tree.',
-    photo: portrait('#c7d9ea', '#2f5d7c'),
+    photo: alexPhoto,
   });
   const maya = add('Maya', 'Morgan', 'female', '1991-09-03', {
     birthPlace: 'Leicester',
     birthName: 'Patel',
-    photo: portrait('#f3d9c4', '#8a4b2a'),
+    photo: mayaPhoto,
   });
   marry(alex, maya);
-  const leo = add('Leo', 'Morgan', 'male', '2018-06-21');
-  const isla = add('Isla', 'Morgan', 'female', '2021-11-02');
+  const leo = add('Leo', 'Morgan', 'male', '2018-06-21', { photo: leoPhoto });
+  const isla = add('Isla', 'Morgan', 'female', '2021-11-02', { photo: islaPhoto });
   child(leo, alex, maya);
   child(isla, alex, maya);
 
@@ -66,8 +66,9 @@ export function sampleTree(): Tree {
   const robert = add('Robert', 'Morgan', 'male', '1960-02-17', {
     birthPlace: 'Cardiff',
     notes: 'Civil engineer. Married Helen ABT 1986.',
+    photo: robertPhoto,
   });
-  const helen = add('Helen', 'Morgan', 'female', '1962-07-30', { birthPlace: 'Bath', birthName: 'Bennett' });
+  const helen = add('Helen', 'Morgan', 'female', '1962-07-30', { birthPlace: 'Bath', birthName: 'Bennett', photo: helenPhoto });
   const carol = add('Carol', 'Ashby', 'female', '1963'); // only the year is known
   marry(robert, carol, 'divorced');
   const chloe = add('Chloe', 'Morgan', 'female', '1985-09-14', { birthPlace: 'Cardiff' });
@@ -75,8 +76,8 @@ export function sampleTree(): Tree {
 
   marry(robert, helen);
   child(alex, robert, helen);
-  const daniel = add('Daniel', 'Morgan', 'male', '1987-01-08');
-  const emma = add('Emma', 'Morgan', 'female', '1994-12-19');
+  const daniel = add('Daniel', 'Morgan', 'male', '1987-01-08', { photo: danielPhoto });
+  const emma = add('Emma', 'Morgan', 'female', '1994-12-19', { photo: emmaPhoto });
   child(daniel, robert, helen);
   child(emma, robert, helen);
 
@@ -91,7 +92,6 @@ export function sampleTree(): Tree {
   marry(emma, tom, 'partner');
   const ellie = add('Ellie', 'Reid', 'female', '2020-01-30', {
     notes: 'Born during a snowstorm.',
-    photo: portrait('#fde2e4', '#b5525c'),
   });
   child(ellie, emma, tom);
 
@@ -118,7 +118,6 @@ export function sampleTree(): Tree {
     deathDate: '2010-01-22',
     birthPlace: 'Cardiff',
     notes: 'Worked on the railways for forty years.',
-    photo: portrait('#d9d2c5', '#6b5d4f'),
   });
   const margaret = add('Margaret', 'Morgan', 'female', '1935-03-11', { deathDate: '2018-08-09' });
   marry(arthur, margaret);
@@ -153,7 +152,7 @@ export function sampleTree(): Tree {
   const ruth = add('Ruth', 'Bennett', 'female', '1938-08-27', {
     birthPlace: 'Bath',
     notes: 'Taught piano to half the street.',
-    photo: portrait('#e6d5e8', '#6d4a75'),
+    photo: ruthPhoto,
   });
   marry(george, ruth);
   child(helen, george, ruth);

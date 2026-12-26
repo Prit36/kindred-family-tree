@@ -34,11 +34,12 @@ export function DateInput({ value, onChange, label }: Props) {
   const yearProblem =
     !parts.y && (hasDay || hasMonth)
       ? 'Add a year to save this date'
-      : parts.y && parts.y.length < 4
+      : parts.y && (parts.y.length < 4 || !Number(parts.y))
         ? 'Use a four-digit year'
         : '';
   const monthProblem = !yearProblem && hasDay && !hasMonth ? 'Pick a month to keep the day' : '';
-  const problem = yearProblem || monthProblem;
+  const dayProblem = parts.d && !hasDay ? 'Enter a day from 1 to 31' : '';
+  const problem = yearProblem || monthProblem || dayProblem;
 
   return (
     <>
@@ -48,12 +49,14 @@ export function DateInput({ value, onChange, label }: Props) {
           inputMode="numeric"
           placeholder="Day"
           aria-label={`${label} day`}
+          ref={(input) => input?.setCustomValidity(dayProblem)}
           value={parts.d}
           onChange={(e) => update({ d: digits(e.target.value, 2) })}
         />
         <select
           className={`input date-month${monthProblem ? ' is-wanting' : ''}`}
           aria-label={`${label} month`}
+          ref={(input) => input?.setCustomValidity(monthProblem)}
           value={parts.m}
           onChange={(e) => update({ m: e.target.value })}
         >
@@ -69,6 +72,7 @@ export function DateInput({ value, onChange, label }: Props) {
           inputMode="numeric"
           placeholder="Year"
           aria-label={`${label} year`}
+          ref={(input) => input?.setCustomValidity(yearProblem)}
           value={parts.y}
           onChange={(e) => update({ y: digits(e.target.value, 4) })}
         />

@@ -922,10 +922,19 @@ function arrange(tree: Tree): Arrangement {
     /** Where a group wants to be so each couple is centred over their children. */
     const overChildren = (rowIndex: number) => (g: string) => {
       const shifts: number[] = [];
-      for (const fam of familiesOfGroup.get(g) ?? []) {
+      const families = familiesOfGroup.get(g) ?? [];
+      for (const fam of families) {
         const centers = fam.children.filter((c) => rowOf(c) > rowIndex && livesWithParents(c)).map(centerOf);
         if (centers.length === 0) continue;
         shifts.push((Math.min(...centers) + Math.max(...centers)) / 2 - anchorX(fam));
+      }
+      // A root couple whose children all married into other lines has no
+      // alignment of its own. Keep it above those children when space permits.
+      if (!shifts.length && !placedUnder.has(g)) {
+        for (const fam of families) {
+          const centers = fam.children.filter((c) => rowOf(c) > rowIndex).map(centerOf);
+          if (centers.length) shifts.push((Math.min(...centers) + Math.max(...centers)) / 2 - anchorX(fam));
+        }
       }
       return shifts.length ? x.get(g)! + mean(shifts) : null;
     };

@@ -19,6 +19,7 @@ interface Props {
   /** Part of the highlighted chain between the selected person and "me" */
   onPath: boolean;
   isHome: boolean;
+  solo: boolean;
   /** A blank stand-in parent that still needs filling in */
   placeholder: boolean;
   relation: string;
@@ -91,6 +92,7 @@ export const PersonCard = memo(function PersonCard({
   compared,
   onPath,
   isHome,
+  solo,
   placeholder,
   relation,
   tone,
@@ -117,6 +119,7 @@ export const PersonCard = memo(function PersonCard({
 
   const cls = [
     'card',
+    isHome && 'is-home',
     `g-${person.gender}`,
     selected && 'is-selected',
     compared && 'is-compared',
@@ -213,7 +216,7 @@ export const PersonCard = memo(function PersonCard({
         </button>
       )}
 
-      {selected &&
+      {(selected || solo) &&
         QUICK_ADD.filter((q) => (q.relation !== 'parent' || canAddParent) && !(elsewhere && (q.relation === 'child' || q.relation === 'partner'))).map((q) => {
           const label = q.relation === 'parent' && person.parentIds.length >= 2 ? 'Fill in parent' : q.label;
           return (
@@ -231,6 +234,7 @@ export const PersonCard = memo(function PersonCard({
               onDoubleClick={(e) => e.stopPropagation()}
             >
               <Plus size={14} strokeWidth={2.6} />
+              <span>{label}</span>
             </button>
           );
         })}

@@ -164,7 +164,8 @@ export type Dialog =
   | { type: 'edit'; personId: string }
   | { type: 'delete'; personId: string }
   | { type: 'reset' }
-  | { type: 'sample' }
+  | { type: 'leaveSample' }
+  | { type: 'guide' }
   | { type: 'shortcuts' }
   /** Cropping a newly picked photo (or re-cropping the original) for someone, outside the edit dialog. */
   | { type: 'photo'; personId: string; source: PhotoSource; view?: CropView }
@@ -233,6 +234,10 @@ function applyPatch(base: Tree, patch: Patch): Tree {
 
 interface State {
   tree: Tree;
+  /** A preview gets its own edit history, selection and canvas. */
+  sampleReturn: Pick<State, 'tree' | 'past' | 'future' | 'mode' | 'fan' | 'era' | 'sides' | keyof ViewState> | null;
+  previewSample: (sample: Tree) => void;
+  leaveSample: () => void;
   /** Undo steps, oldest first: each gives back the tree before the one after it. */
   past: Patch[];
   /** Redo steps, next first. */
@@ -357,6 +362,29 @@ const initialTree = emptyTree();
 
 export const useStore = create<State>((set, get) => ({
   tree: initialTree,
+  sampleReturn: null,
+  previewSample: (sample) => {
+    const { sampleReturn, tree, past, future, mode, fan, era, sides, selectedId, compareId, focus, collapsed, lines } = get();
+    if (sampleReturn) return;
+    set({
+      sampleReturn: { tree, past, future, mode, fan, era, sides, selectedId, compareId, focus, collapsed, lines },
+      tree: sample, past: [], future: [], mode: 'tree', era: null, fan: { ...fan, rootId: null },
+      sides: { ...sides, open: false },
+      selectedId: null, compareId: null, focus: sample.homeId ? { id: sample.homeId, scope: 'line' } : null,
+      peek: null, collapsed: NOTHING_COLLAPSED, lines: { on: false, trail: [] },
+      view: { kind: 'fit', nonce: 0 }, dialog: null, toasts: [],
+    });
+  },
+  leaveSample: () => {
+    const { sampleReturn } = get();
+    if (!sampleReturn) return;
+    set({
+      ...sampleReturn, sampleReturn: null, dialog: null, toasts: [], peek: null,
+      view: sampleReturn.selectedId
+        ? { kind: 'focus', id: sampleReturn.selectedId, nonce: 0 }
+        : { kind: 'fit', nonce: 0 },
+    });
+  },
   past: [],
   future: [],
   selectedId: null,
@@ -376,7 +404,7 @@ export const useStore = create<State>((set, get) => ({
   era: null,
 
   commit: (tree) => {
-    const { tree: current, past } = get();
+    const { tree: current, past, sampleReturn } = get();
     if (tree === current) return;
     set({
       tree,
@@ -384,6 +412,7 @@ export const useStore = create<State>((set, get) => ({
       future: [],
       ...surviving(tree, get()),
     });
+    if (sampleReturn && !past.length) get().toast('Sample edits are temporary. Export a backup to keep a copy.');
   },
 
   undo: () => {
@@ -474,7 +503,7 @@ export const useStore = create<State>((set, get) => ({
   setSides: (prefs) => {
     const sides = { ...get().sides, ...prefs };
     try {
-      localStorage.setItem(SIDES_KEY, JSON.stringify(sides));
+      if (!get().sampleReturn) localStorage.setItem(SIDES_KEY, JSON.stringify(sides));
     } catch {
       /* the choice just won't persist */
     }
@@ -515,7 +544,7 @@ export const useStore = create<State>((set, get) => ({
     const { tree, lines } = get();
     if (!familyLines(tree).members.has(line)) return;
     const next: Lines = { on: true, trail: trailTo(tree, lines, { line, via }) };
-    if (!lines.on) saveLinesOn(true);
+    if (!lines.on && !get().sampleReturn) saveLinesOn(true);
     swapLine(line, () =>
       set({
         ...onCanvas(tree, { ...get(), focus: null, lines: next }),
@@ -528,7 +557,7 @@ export const useStore = create<State>((set, get) => ({
   setLines: (on) => {
     const { tree, lines, selectedId } = get();
     if (on === lines.on) return;
-    saveLinesOn(on);
+    if (!get().sampleReturn) saveLinesOn(on);
     // Turned on with someone selected, it starts from their family.
     const selected = selectedId && tree.people[selectedId] ? selectedId : null;
     const trail = on && selected ? [{ line: familyLines(tree).lineOf.get(selected)!, via: selected }] : lines.trail;
@@ -572,7 +601,7 @@ export const useStore = create<State>((set, get) => ({
     document.documentElement.dataset.theme = theme;
     document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#15130f' : '#f5f1e8',
+      theme === 'dark' ? '#151515' : '#f7f6ee',
     );
     try {
       localStorage.setItem(THEME_KEY, theme);
@@ -585,7 +614,7 @@ export const useStore = create<State>((set, get) => ({
   setMode: (mode) => {
     if (mode === get().mode) return;
     try {
-      localStorage.setItem(MODE_KEY, mode);
+      if (!get().sampleReturn) localStorage.setItem(MODE_KEY, mode);
     } catch {
       /* the view just won't persist */
     }
@@ -602,7 +631,7 @@ export const useStore = create<State>((set, get) => ({
   setFan: (prefs) => {
     const fan = { ...get().fan, ...prefs };
     try {
-      localStorage.setItem(FAN_KEY, JSON.stringify(fan));
+      if (!get().sampleReturn) localStorage.setItem(FAN_KEY, JSON.stringify(fan));
     } catch {
       /* the choice just won't persist */
     }
@@ -641,6 +670,7 @@ setNameScriptSource(() => {
 
 // Remember which branches are folded.
 useStore.subscribe((state, prev) => {
+  if (state.sampleReturn || prev.sampleReturn) return;
   if (state.collapsed === prev.collapsed && state.tree.homeId === prev.tree.homeId) return;
   try {
     localStorage.setItem(VIEW_KEY, JSON.stringify({ homeId: state.tree.homeId, collapsed: [...state.collapsed] }));
@@ -671,7 +701,7 @@ onSaveResult((ok) => {
   }
 });
 useStore.subscribe((state, prev) => {
-  if (!hydrated || state.tree === prev.tree) return;
+  if (!hydrated || state.sampleReturn || prev.sampleReturn || state.tree === prev.tree) return;
   saveTree(state.tree);
   if (Object.keys(state.tree.people).length > 0) requestPersistence();
 });

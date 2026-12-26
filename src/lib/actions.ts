@@ -5,7 +5,6 @@ import type { CropView } from './crop';
 import { decodeGedcom, nameFromFile, parseGedcom, toGedcom } from './gedcom';
 import { download, downloadTreeJson, keepOriginal, slug, loadPhoto, loadStoredPhoto, releasePhoto, type PhotoSource } from './files';
 import { importOriginals, onStoreFailure, pruneOriginals } from './photoStore';
-import { sampleTree } from './sample';
 import { emptyTree, isPlaceholder, parentsOf, sanitizeTree, shortName, updatePerson } from './tree';
 
 /** Actions shared by the menu, the canvas, the details panel and the welcome screen. */
@@ -78,6 +77,10 @@ async function importGedcom(file: File) {
 
 /** Imports a Kindred backup (.json) or a GEDCOM file (.ged), replacing the current tree. */
 export async function importBackup(file: File) {
+  if (useStore.getState().sampleReturn) {
+    useStore.getState().toast('Exit the sample before importing your tree.');
+    return;
+  }
   if (isGedcomFile(file)) return importGedcom(file);
   const { commit, toast, fitView, tree: current } = useStore.getState();
   try {
@@ -96,12 +99,21 @@ export async function importBackup(file: File) {
   }
 }
 
-export function loadSample() {
-  const { commit, fitView, toast, tree: current } = useStore.getState();
-  const hadPeople = Object.keys(current.people).length > 0;
-  commit(sampleTree());
-  fitView();
-  toast('Sample family loaded - explore, then start your own', hadPeople ? { action: undoAction() } : undefined);
+export async function loadSample() {
+  const { tree, mode, toast } = useStore.getState();
+  try {
+    const { sampleTree } = await import('./sample');
+    const current = useStore.getState();
+    if (!current.dialog && current.tree === tree && current.mode === mode) current.previewSample(sampleTree());
+  } catch {
+    toast('Couldn’t open the sample family. Try reloading the app.', { tone: 'error' });
+  }
+}
+
+export function exitSample() {
+  const { past, openDialog, leaveSample } = useStore.getState();
+  if (past.length) openDialog({ type: 'leaveSample' });
+  else leaveSample();
 }
 
 export function startOver() {
@@ -196,7 +208,10 @@ onStoreFailure(() => {
 
 /** Clears out full-size photos nobody uses any more. Undo history doesn't survive a reload, so this runs once at startup. */
 export function tidyPhotoStore() {
-  void pruneOriginals(originalIds(useStore.getState().tree));
+  const { sampleReturn, tree } = useStore.getState();
+  const keep = originalIds(tree);
+  if (sampleReturn) for (const id of originalIds(sampleReturn.tree)) keep.add(id);
+  void pruneOriginals(keep);
 }
 
 export function pickPhotoFor(personId: string) {

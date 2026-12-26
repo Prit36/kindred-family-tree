@@ -9,7 +9,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#f5f1e8" />
+    <meta name="theme-color" content="#f7f6ee" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Kindred" />
@@ -27,7 +27,7 @@
         if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = t;
         // A phone's browser bar takes the page's colour.
-        document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#15130f' : '#f5f1e8';
+        document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#151515' : '#f7f6ee';
       } catch (e) {}
     </script>
   </head>
